@@ -1,0 +1,314 @@
+const $ = (id) => document.getElementById(id);
+const DOTS = 8; // 203 dpi = 8 pont/mm
+// A fej a B1-nél a címke szélessége, a D110-nél a magassága mentén áll.
+const PRINTERS = {
+  B1: { direction: "top", head: 384, maxDensity: 5 },
+  D110: { direction: "left", head: 96, maxDensity: 3 },
+};
+const ROLLS = [
+  { name: "B1 – 40×60", type: "B1", w: 40, h: 60 },
+  { name: "B1 – 40×20", type: "B1", w: 40, h: 20 },
+  { name: "D110 – 40×12", type: "D110", w: 40, h: 12 },
+  { name: "D110 – kábel 74+35×12,5", type: "D110", w: 109, h: 12.5 },
+];
+const EXTRA = ["qr"]; // saját mező a mentett objektumokon
+
+fabric.FabricObject.ownDefaults.originX = "left";
+fabric.FabricObject.ownDefaults.originY = "top";
+fabric.FabricObject.ownDefaults.touchCornerSize = 30;
+qrcode.stringToBytes = qrcode.stringToBytesFuncs["UTF-8"];
+
+let canvas, id, statusTimer, zoomStep = 0, dirty = false, loading = false, size = { w: 0, h: 0 };
+
+const roll = () => ROLLS[$("roll").value];
+const status = (msg, error = false) => {
+  clearTimeout(statusTimer);
+  $("status").textContent = msg;
+  $("status").className = error ? "error" : "";
+  if (!msg.endsWith("…")) statusTimer = setTimeout(() => { $("status").textContent = ""; }, error ? 8000 : 3000); // a folyamatjelző kint marad
+};
+
+async function api(method, path, body) {
+  const r = await fetch("api/" + path, { method, body: body && JSON.stringify(body) });
+  const data = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
+  if (!r.ok) throw new Error(data.error);
+  return data;
+}
+
+// Gomb eseménykezelő: futás közben tiltva (nincs dupla nyomtatás), a hiba a státuszsorba kerül.
+function on(button, fn) {
+  $(button).onclick = async () => {
+    $(button).disabled = true;
+    try { await fn(); } catch (e) { status(e.message, true); } finally { $(button).disabled = false; }
+  };
+}
+
+function resize() {
+  const p = PRINTERS[roll().type];
+  const px = (input) => Math.max(8, Math.floor(input.valueAsNumber || 5) * DOTS + (input.valueAsNumber % 1 ? DOTS / 2 : 0));
+  size = { w: px($("w")), h: px($("h")) };
+  const across = p.direction === "top" ? "w" : "h"; // a fej mentén 8-cal osztható és a fejnél nem szélesebb
+  size[across] = Math.min(p.head, Math.floor(size[across] / 8) * 8);
+  zoomStep = 0;
+  fit();
+  $("density").max = p.maxDensity;
+  $("density").value = Math.min($("density").value, p.maxDensity);
+  showPrinters();
+}
+
+function fit() {
+  const base = Math.min(4, ($("stage").clientWidth - 32) / size.w, Math.max(140, innerHeight * 0.38) / size.h);
+  const zoom = base * 1.5 ** zoomStep;
+  canvas.setDimensions({ width: Math.round(size.w * zoom), height: Math.round(size.h * zoom) });
+  canvas.setZoom(zoom);
+}
+
+function pickRoll() {
+  $("w").value = roll().w;
+  $("h").value = roll().h;
+  resize();
+}
+
+function add(obj) {
+  canvas.add(obj);
+  canvas.setActiveObject(obj);
+  canvas.requestRenderAll();
+}
+
+function qrPath(text) {
+  const q = qrcode(0, "M");
+  q.addData(text);
+  q.make();
+  let d = "";
+  for (let y = 0; y < q.getModuleCount(); y++)
+    for (let x = 0; x < q.getModuleCount(); x++) if (q.isDark(y, x)) d += `M${x} ${y}h1v1h-1z`;
+  return new fabric.Path(d, { qr: text, fill: "#000", lockRotation: true });
+}
+
+// Egész képpontos modulméret, különben a QR a fekete-fehér nyomtatásban torzul.
+function snapQr(o) {
+  if (!o.qr) return;
+  const s = Math.max(1, Math.round(Math.max(o.scaleX, o.scaleY)));
+  o.set({ scaleX: s, scaleY: s, left: Math.round(o.left), top: Math.round(o.top) });
+  o.setCoords();
+}
+
+// Csak az értelmes méretezőpontok, különben kis elemen ujjal nem marad hely a megfogáshoz.
+function limitControls(o) {
+  const frame = o instanceof fabric.Rect && !o.fill, line = o instanceof fabric.Rect && !!o.fill;
+  o.setControlsVisibility({ mt: frame, mb: frame, ml: frame || line, mr: frame || line, tl: !line, tr: !line, bl: !line, br: !line, mtr: !o.qr });
+}
+
+function showProps() {
+  const o = canvas.getActiveObject();
+  $("props").hidden = !o;
+  if (!o) return;
+  const text = o instanceof fabric.IText;
+  $("contentBox").hidden = !text && !o.qr;
+  $("textProps").hidden = !text;
+  $("content").value = text ? o.text : o.qr || "";
+  if (text) {
+    $("size").value = Math.round(o.fontSize * o.scaleY);
+    $("bold").checked = o.fontWeight === "bold";
+  }
+}
+
+function editText(props) {
+  const o = canvas.getActiveObject();
+  if (!(o instanceof fabric.IText)) return;
+  o.set(props);
+  o.setCoords();
+  canvas.requestRenderAll();
+  dirty = true;
+}
+
+function remove() {
+  canvas.remove(...canvas.getActiveObjects());
+  canvas.discardActiveObject();
+}
+
+function toggleMenu(open) {
+  $("side").classList.toggle("open", open);
+  $("menu").setAttribute("aria-expanded", $("side").classList.contains("open"));
+}
+
+// Üres részt húzva a felnagyított címke görgethető (ujjal is).
+function setupPan() {
+  let from = null;
+  const point = (e) => e.touches?.[0] || e;
+  canvas.on("mouse:down", ({ e, target }) => {
+    const s = $("stage"), scrolls = s.scrollWidth > s.clientWidth || s.scrollHeight > s.clientHeight;
+    canvas.selection = !scrolls;
+    if (!target && scrolls) from = { x: point(e).clientX + s.scrollLeft, y: point(e).clientY + s.scrollTop };
+  });
+  canvas.on("mouse:move", ({ e }) => { if (from) $("stage").scrollTo(from.x - point(e).clientX, from.y - point(e).clientY); });
+  canvas.on("mouse:up", () => { from = null; });
+}
+
+const mayLeave = () => !dirty || confirm("A nem mentett módosítások elvesznek. Folytatod?");
+
+async function show(doc, docId) {
+  loading = true;
+  try {
+    await canvas.loadFromJSON(doc.canvas);
+    id = docId;
+    $("name").value = doc.name;
+    $("roll").value = Math.max(0, ROLLS.findIndex((r) => r.name === doc.roll));
+    pickRoll();
+    if (doc.w) { $("w").value = doc.w; $("h").value = doc.h; resize(); }
+    canvas.backgroundColor = "#fff";
+    canvas.requestRenderAll();
+  } finally { loading = false; }
+  dirty = false;
+  showProps();
+  await listDesigns();
+}
+
+const blank = () => show({ name: "", canvas: { objects: [] }, roll: ROLLS[$("roll").value || 0].name },
+  // crypto.randomUUID http-n nem érhető el
+  [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join(""));
+
+async function listDesigns() {
+  const items = (await api("GET", "designs")).map((d) => {
+    const li = document.createElement("li"), open = document.createElement("button"), del = document.createElement("button");
+    open.className = "open";
+    open.textContent = d.name;
+    if (d.id === id) open.setAttribute("aria-current", "true");
+    open.onclick = async () => {
+      try { if (mayLeave()) { await show(await api("GET", "designs/" + d.id), d.id); toggleMenu(false); } } catch (e) { status(e.message, true); }
+    };
+    del.textContent = "✕";
+    del.setAttribute("aria-label", `${d.name} törlése`);
+    del.onclick = async () => {
+      if (!confirm(`Törlöd: ${d.name}?`)) return;
+      try { await api("DELETE", "designs/" + d.id); await listDesigns(); } catch (e) { status(e.message, true); }
+    };
+    li.append(open, del);
+    return li;
+  });
+  $("designs").replaceChildren(...items);
+}
+
+// Nyomtatók: a legutóbb talált lista böngészőnként megmarad, hogy ne kelljen mindig keresni.
+const known = () => JSON.parse(localStorage.getItem("niimbot-printers") || "[]");
+function showPrinters() {
+  const fits = known().filter((p) => p.name.toUpperCase().startsWith(roll().type));
+  $("printer").replaceChildren(...fits.map((p) => new Option(`${p.name} (${p.address})`, p.address)));
+  if (!fits.length) $("printer").append(new Option(`Nincs ${roll().type}`, ""));
+}
+
+function png() {
+  canvas.setDimensions({ width: size.w, height: size.h }); // 1:1-ben, hogy a kép mérete pontosan a nyomtatási méret legyen
+  canvas.setZoom(1);
+  try {
+    return canvas.toDataURL({ format: "png", multiplier: 1, enableRetinaScaling: false }).split(",")[1];
+  } finally { fit(); }
+}
+
+async function init() {
+  await Promise.all([document.fonts.load("20px Label"), document.fonts.load("bold 20px Label")]);
+  canvas = new fabric.Canvas("canvas", { backgroundColor: "#fff" });
+  $("roll").append(...ROLLS.map((r, i) => new Option(r.name, i)));
+
+  for (const e of ["selection:created", "selection:updated", "selection:cleared", "text:changed"]) canvas.on(e, showProps);
+  for (const e of ["object:added", "object:removed", "object:modified", "text:changed"]) canvas.on(e, () => { if (!loading) dirty = true; });
+  canvas.on("object:added", ({ target }) => limitControls(target));
+  canvas.on("object:modified", ({ target }) => { snapQr(target); showProps(); });
+
+  $("roll").onchange = () => { pickRoll(); dirty = true; };
+  $("w").onchange = $("h").onchange = () => { resize(); dirty = true; };
+  $("name").oninput = () => { dirty = true; };
+  $("size").onchange = () => { if ($("size").valueAsNumber >= 8) editText({ fontSize: $("size").valueAsNumber, scaleX: 1, scaleY: 1 }); };
+  $("bold").onchange = () => editText({ fontWeight: $("bold").checked ? "bold" : "normal" });
+  $("content").oninput = () => editText({ text: $("content").value });
+  $("content").onchange = () => {
+    const o = canvas.getActiveObject();
+    if (!o?.qr || !$("content").value) return;
+    try {
+      const q = qrPath($("content").value);
+      q.set({ left: o.left, top: o.top, scaleX: o.scaleX, scaleY: o.scaleY });
+      canvas.remove(o);
+      add(q);
+    } catch (e) { status(`QR-kód hiba: ${e.message || e}`, true); }
+  };
+
+  on("new", async () => { if (mayLeave()) { await blank(); toggleMenu(false); } });
+  $("menu").onclick = () => toggleMenu();
+  $("zoomIn").onclick = () => { zoomStep = Math.min(5, zoomStep + 1); fit(); };
+  $("zoomOut").onclick = () => { zoomStep = Math.max(0, zoomStep - 1); fit(); };
+  let width = innerWidth; // csak szélességváltásra: a mobil billentyűzet a magasságot változtatja
+  addEventListener("resize", () => { if (innerWidth !== width) { width = innerWidth; fit(); } });
+  setupPan();
+  on("text", () => add(new fabric.IText("Szöveg", { left: 8, top: 8, fontFamily: "Label", fontSize: 32 })));
+  on("qr", () => {
+    const q = qrPath("https://");
+    q.scale(Math.max(1, Math.floor((Math.min(size.w, size.h) - 16) / q.width)));
+    q.set({ left: 8, top: 8 });
+    add(q);
+    $("content").focus();
+  });
+  on("rect", () => add(new fabric.Rect({ left: 4, top: 4, width: size.w - 12, height: size.h - 12, fill: "", stroke: "#000", strokeWidth: 3, strokeUniform: true })));
+  on("line", () => add(new fabric.Rect({ left: 8, top: Math.round(size.h / 2), width: size.w - 16, height: 3, fill: "#000" })));
+  on("image", () => $("file").click());
+  $("file").onchange = () => {
+    const file = $("file").files[0];
+    $("file").value = "";
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const img = await fabric.FabricImage.fromURL(reader.result);
+        img.scale(Math.min(1, size.w / img.width, size.h / img.height));
+        add(img);
+      } catch { status("A kép nem olvasható", true); }
+    };
+    reader.readAsDataURL(file);
+  };
+  on("center", () => {
+    const o = canvas.getActiveObject(), c = new fabric.Point(size.w / 2, size.h / 2);
+    o.setPositionByOrigin(c, "center", "center");
+    snapQr(o);
+    o.setCoords();
+    canvas.requestRenderAll();
+    dirty = true;
+  });
+  on("front", () => { canvas.bringObjectToFront(canvas.getActiveObject()); dirty = true; });
+  on("remove", remove);
+  addEventListener("keydown", (e) => {
+    if (["Delete", "Backspace"].includes(e.key) && !e.target.closest("input, textarea, select") && !canvas.getActiveObject()?.isEditing) remove();
+  });
+  addEventListener("beforeunload", (e) => { if (dirty) e.preventDefault(); });
+
+  on("save", async () => {
+    if (!$("name").value.trim()) return status("Adj nevet a címkének", true);
+    canvas.discardActiveObject(); // csoportos kijelölésben az objektumok koordinátái relatívak
+    await api("PUT", "designs/" + id, {
+      name: $("name").value.trim(), roll: roll().name, w: $("w").valueAsNumber, h: $("h").valueAsNumber, canvas: canvas.toObject(EXTRA),
+    });
+    dirty = false;
+    await listDesigns();
+    status("Elmentve");
+  });
+  on("scan", async () => {
+    status("Keresés (kb. 6 mp)…");
+    const { devices } = await api("POST", "scan");
+    const found = devices.filter((d) => /^(B1|D110)/i.test(d.name || ""));
+    const old = known().filter((k) => !found.some((f) => f.address === k.address));
+    localStorage.setItem("niimbot-printers", JSON.stringify([...found, ...old]));
+    showPrinters();
+    status(found.length ? `Talált nyomtatók: ${found.map((f) => f.name).join(", ")}` : "Nem találtam B1 vagy D110 nyomtatót. Be van kapcsolva?", !found.length);
+  });
+  on("print", async () => {
+    if (!$("printer").value) return status("Előbb keress nyomtatót", true);
+    if (!$("copies").reportValidity() || !$("density").reportValidity()) return;
+    status("Nyomtatás…");
+    await api("POST", "print", {
+      image: png(), address: $("printer").value, copies: $("copies").valueAsNumber,
+      density: $("density").valueAsNumber, direction: PRINTERS[roll().type].direction,
+    });
+    status("Kinyomtatva");
+  });
+
+  await blank();
+}
+init().catch((e) => status(e.message, true));

@@ -1,0 +1,69 @@
+@font-face { font-family: Label; src: url(DejaVuSans.ttf); }
+@font-face { font-family: Label; font-weight: bold; src: url(DejaVuSans-Bold.ttf); }
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f3f5f8, #111418); --card: light-dark(#fff, #1c2127); --line: light-dark(#dce1e8, #323942);
+  --text: light-dark(#1b2129, #e6eaf0); --muted: light-dark(#5b6675, #9aa5b4);
+  --accent: light-dark(#0b6bcb, #58a6ff); --on-accent: light-dark(#fff, #0b1520); --danger: light-dark(#c02626, #ff8a80);
+  font: 16px/1.4 system-ui, sans-serif; /* 16px alatt az iOS a mezőkre ránagyít */
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--text); min-height: 100dvh; display: grid; grid-template: auto 1fr / 260px minmax(0, 1fr); }
+header { grid-column: 1 / -1; position: sticky; top: 0; z-index: 3; display: flex; gap: 8px; padding: 8px 12px; background: var(--card); border-bottom: 1px solid var(--line); }
+#menu { display: none; }
+#name { flex: 1; min-width: 0; font-weight: 600; border-color: transparent; background: transparent; }
+#name:hover, #name:focus { border-color: var(--line); }
+aside { padding: 12px; background: var(--card); border-right: 1px solid var(--line); }
+main { padding: 16px; display: grid; gap: 14px; align-content: start; width: 100%; max-width: 1000px; margin: 0 auto; }
+main > * { min-width: 0; }
+
+button, input, select, textarea { font: inherit; color: inherit; min-height: 44px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); padding: 8px 12px; }
+button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.danger { color: var(--danger); }
+.icon { width: 44px; padding: 0; flex: none; }
+.wide { width: 100%; }
+
+#designs { list-style: none; margin: 12px 0 0; padding: 0; }
+#designs li { display: flex; gap: 4px; }
+#designs button { border-color: transparent; background: transparent; }
+#designs .open { flex: 1; min-width: 0; justify-content: start; text-align: left; overflow-wrap: anywhere; }
+#designs [aria-current] { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); font-weight: 600; }
+
+.stage { position: relative; }
+#stage { overflow: auto; display: flex; padding: 20px 16px 60px; border: 1px solid var(--line); border-radius: 14px; background: light-dark(#e6eaf0, #0b0d10); }
+#stage .canvas-container { flex: none; margin: auto; border-radius: 4px; box-shadow: 0 2px 12px #0004; }
+.zoom { position: absolute; right: 10px; bottom: 8px; display: flex; gap: 6px; }
+
+.tools { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.tools button { flex-direction: column; gap: 4px; padding: 8px 2px; font-size: .82rem; }
+.card { padding: 14px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; display: grid; gap: 12px; }
+h2 { margin: 0; font-size: .95rem; }
+label { display: grid; gap: 4px; font-size: .85rem; color: var(--muted); }
+label > :is(input, select, textarea) { font-size: 1rem; color: var(--text); width: 100%; min-width: 0; }
+textarea { resize: vertical; }
+.fields { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.fields > label { flex: 1 1 110px; }
+.fields > .grow { flex: 3 1 220px; }
+.check { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.check > input { width: 22px; height: 22px; min-height: 0; accent-color: var(--accent); }
+
+#status { position: fixed; z-index: 5; top: 68px; left: 50%; translate: -50%; width: max-content; max-width: calc(100vw - 24px); padding: 10px 16px; border-radius: 10px; background: var(--text); color: var(--bg); box-shadow: 0 4px 16px #0005; pointer-events: none; }
+#status:empty { display: none; }
+#status.error { background: var(--danger); color: light-dark(#fff, #1b0b0b); }
+
+@media (max-width: 760px) {
+  body { grid-template: auto 1fr / minmax(0, 1fr); }
+  #menu { display: inline-flex; }
+  aside { display: none; position: fixed; z-index: 4; inset: 61px 0 0; overflow: auto; border: 0; }
+  aside.open { display: block; }
+  main { padding: 10px; gap: 10px; }
+  .stage { position: sticky; top: 71px; z-index: 2; } /* szerkesztés közben is látszódjon a címke */
+  .grow:has(#roll) { flex-basis: 100%; }
+  .fields > button { flex: 1; padding-inline: 8px; }
+}

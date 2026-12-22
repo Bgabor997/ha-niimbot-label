@@ -1,0 +1,7 @@
+configuration:
+  storage_path:
+    name: Tárhely
+    description: "A tervek mappája: /data/... (az addon mentésével együtt mentődik), /share/... vagy /media/... (pl. HA-ban felcsatolt hálózati tárhely)."
+  ble_proxy_url:
+    name: BLE proxy címe
+    description: "A niimblue-node szerver címe, pl. http://192.168.1.50:5000"

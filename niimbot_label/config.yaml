@@ -1,0 +1,22 @@
+name: Niimbot címketervező
+version: "0.1.0"
+slug: niimbot_label
+description: Címkék tervezése, tárolása és nyomtatása Niimbot B1 / D110 nyomtatóra egy hálózati BLE proxyn át
+url: https://github.com/Bgabor997/ha-niimbot-label
+arch: [amd64, aarch64]
+init: true
+ingress: true
+panel_icon: mdi:label-outline
+panel_title: Címkék
+panel_admin: false
+map:
+  - type: share
+    read_only: false
+  - type: media
+    read_only: false
+options:
+  storage_path: /data/designs
+  ble_proxy_url: ""
+schema:
+  storage_path: match(^/(data|share|media)(/[^/.][^/]*)*$)
+  ble_proxy_url: str
