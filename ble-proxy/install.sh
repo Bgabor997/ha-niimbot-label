@@ -17,6 +17,8 @@ tar xzf "$dir/node.tar.gz" -C "$dir"
 rm "$dir/node.tar.gz"
 PATH="$dir/$node/bin:$PATH" npm install --prefix "$dir" --omit=dev --no-audit --no-fund @mmote/niimblue-node@1.4.1
 
+install -m 644 "$(dirname "$0")/resync.cjs" "$dir/"
+
 # A szervernek nincs jelszava, ezért a systemd csak a HA-t engedi hozzá.
 cat > /etc/systemd/system/niimbot-ble.service <<UNIT
 [Unit]
@@ -27,7 +29,7 @@ Wants=network-online.target bluetooth.service
 [Service]
 ExecStartPre=/usr/sbin/rfkill unblock bluetooth
 ExecStartPre=/usr/bin/hciconfig hci0 up
-ExecStart=$dir/$node/bin/node $dir/node_modules/@mmote/niimblue-node/cli.mjs server -h 0.0.0.0 -p 5000
+ExecStart=$dir/$node/bin/node --require $dir/resync.cjs $dir/node_modules/@mmote/niimblue-node/cli.mjs server -h 0.0.0.0 -p 5000
 IPAddressDeny=any
 IPAddressAllow=localhost $ha_ip
 Restart=always
