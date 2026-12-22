@@ -1,5 +1,5 @@
 name: Niimbot címketervező
-version: "0.1.0"
+version: "0.1.1"
 slug: niimbot_label
 description: Címkék tervezése, tárolása és nyomtatása Niimbot B1 / D110 nyomtatóra egy hálózati BLE proxyn át
 url: https://github.com/Bgabor997/ha-niimbot-label

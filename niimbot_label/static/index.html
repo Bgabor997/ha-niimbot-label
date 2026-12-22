@@ -37,6 +37,10 @@
 <main>
   <section class="stage">
     <div id="stage"><canvas id="canvas"></canvas></div>
+    <svg id="shape" preserveAspectRatio="none" aria-hidden="true" hidden>
+      <path id="cut"/><path id="outline"/><path id="fold"/>
+      <g id="zones"><text>eleje</text><text>hátulja</text><text>kábel köré</text></g>
+    </svg>
     <div class="zoom">
       <button id="zoomOut" class="icon" aria-label="Kicsinyítés"><svg><use href="#i-minus"/></svg></button>
       <button id="zoomIn" class="icon" aria-label="Nagyítás"><svg><use href="#i-plus"/></svg></button>

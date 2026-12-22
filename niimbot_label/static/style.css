@@ -36,8 +36,13 @@ svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; s
 #designs [aria-current] { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); font-weight: 600; }
 
 .stage { position: relative; }
-#stage { overflow: auto; display: flex; padding: 20px 16px 60px; border: 1px solid var(--line); border-radius: 14px; background: light-dark(#e6eaf0, #0b0d10); }
+#stage { overflow: auto; display: flex; padding: 24px 16px 60px; border: 1px solid var(--line); border-radius: 14px; background: light-dark(#e6eaf0, #0b0d10); }
 #stage .canvas-container { flex: none; margin: auto; border-radius: 4px; box-shadow: 0 2px 12px #0004; }
+#shape { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+#shape path { stroke: #0b6bcb; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+#shape #cut { fill: light-dark(#e6eaf0, #0b0d10); fill-opacity: .85; stroke: none; }
+#shape #fold { stroke-dasharray: 6 4; }
+#shape text { fill: var(--muted); stroke: none; text-anchor: middle; }
 .zoom { position: absolute; right: 10px; bottom: 8px; display: flex; gap: 6px; }
 
 .tools { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }

@@ -5,11 +5,12 @@ const PRINTERS = {
   B1: { direction: "top", head: 384, maxDensity: 5 },
   D110: { direction: "left", head: 96, maxDensity: 3 },
 };
+// flag: egy zászlófél hossza (kettő van, köztük hajtás), tail: a kábel köré tekeredő szár szélessége (termékfotó alapján becsülve).
 const ROLLS = [
   { name: "B1 – 40×60", type: "B1", w: 40, h: 60 },
   { name: "B1 – 40×20", type: "B1", w: 40, h: 20 },
   { name: "D110 – 40×12", type: "D110", w: 40, h: 12 },
-  { name: "D110 – kábel 74+35×12,5", type: "D110", w: 109, h: 12.5 },
+  { name: "D110 – kábel 74+35×12,5", type: "D110", w: 109, h: 12.5, flag: 37, tail: 7.5 },
 ];
 const EXTRA = ["qr"]; // saját mező a mentett objektumokon
 
@@ -61,6 +62,33 @@ function fit() {
   const zoom = base * 1.5 ** zoomStep;
   canvas.setDimensions({ width: Math.round(size.w * zoom), height: Math.round(size.h * zoom) });
   canvas.setZoom(zoom);
+  drawShape();
+}
+
+const flagRoll = () => roll().flag && $("w").valueAsNumber === roll().w && $("h").valueAsNumber === roll().h;
+
+// A címke kivágott formája a vászon fölötti külön SVG-ben, így nem kerülhet a nyomtatásba.
+function drawShape() {
+  $("shape").toggleAttribute("hidden", !flagRoll());
+  if (!flagRoll()) return;
+  const { w, h, flag, tail } = roll(), x = 2 * flag, y = (h - tail) / 2;
+  $("shape").setAttribute("viewBox", `0 0 ${w} ${h}`);
+  $("cut").setAttribute("d", `M${x} 0H${w}V${y}H${x}zM${x} ${h - y}H${w}V${h}H${x}z`);
+  $("outline").setAttribute("d", `M0 0H${x}V${y}H${w}V${h - y}H${x}V${h}H0z`);
+  $("fold").setAttribute("d", `M${flag} 0V${h}`);
+  $("zones").setAttribute("font-size", 11 / (canvas.getZoom() * DOTS)); // mindig 11 képpont
+  [flag / 2, flag * 1.5, (x + w) / 2].forEach((cx, i) => {
+    $("zones").children[i].setAttribute("x", cx);
+    $("zones").children[i].setAttribute("y", -0.6 / canvas.getZoom());
+  });
+}
+
+// Az adott ponthoz tartozó rész (zászlófél vagy szár) széle képpontban; sima címkénél a teljes szélesség.
+function zone(x) {
+  if (!flagRoll()) return [0, size.w];
+  const edges = [0, roll().flag, 2 * roll().flag, roll().w].map((mm) => mm * DOTS);
+  const i = Math.max(0, Math.min(2, edges.findIndex((e) => e > x) - 1));
+  return x >= size.w ? [edges[2], edges[3]] : [edges[i], edges[i + 1]];
 }
 
 function pickRoll() {
@@ -208,6 +236,7 @@ function png() {
 async function init() {
   await Promise.all([document.fonts.load("20px Label"), document.fonts.load("bold 20px Label")]);
   canvas = new fabric.Canvas("canvas", { backgroundColor: "#fff" });
+  canvas.wrapperEl.append($("shape"));
   $("roll").append(...ROLLS.map((r, i) => new Option(r.name, i)));
 
   for (const e of ["selection:created", "selection:updated", "selection:cleared", "text:changed"]) canvas.on(e, showProps);
@@ -247,8 +276,8 @@ async function init() {
     add(q);
     $("content").focus();
   });
-  on("rect", () => add(new fabric.Rect({ left: 4, top: 4, width: size.w - 12, height: size.h - 12, fill: "", stroke: "#000", strokeWidth: 3, strokeUniform: true })));
-  on("line", () => add(new fabric.Rect({ left: 8, top: Math.round(size.h / 2), width: size.w - 16, height: 3, fill: "#000" })));
+  on("rect", () => add(new fabric.Rect({ left: 4, top: 4, width: zone(0)[1] - 12, height: size.h - 12, fill: "", stroke: "#000", strokeWidth: 3, strokeUniform: true })));
+  on("line", () => add(new fabric.Rect({ left: 8, top: Math.round(size.h / 2), width: zone(0)[1] - 16, height: 3, fill: "#000" })));
   on("image", () => $("file").click());
   $("file").onchange = () => {
     const file = $("file").files[0];
@@ -265,7 +294,7 @@ async function init() {
     reader.readAsDataURL(file);
   };
   on("center", () => {
-    const o = canvas.getActiveObject(), c = new fabric.Point(size.w / 2, size.h / 2);
+    const o = canvas.getActiveObject(), [from, to] = zone(o.getCenterPoint().x), c = new fabric.Point((from + to) / 2, size.h / 2);
     o.setPositionByOrigin(c, "center", "center");
     snapQr(o);
     o.setCoords();
