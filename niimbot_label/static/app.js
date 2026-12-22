@@ -12,6 +12,22 @@ const ROLLS = [
   { name: "D110 – 40×12", type: "D110", w: 40, h: 12 },
   { name: "D110 – kábel 74+35×12,5", type: "D110", w: 109, h: 12.5, flag: 37, tail: 7.5 },
 ];
+// A "Label" a legelső mentett tervek betűneve, ezért maradt.
+const FONTS = [
+  { family: "Label", name: "Alap (DejaVu Sans)", file: "dejavu" },
+  { family: "Liberation Sans", name: "Klasszikus (Arial jellegű)", file: "arial" },
+  { family: "Barlow Condensed", name: "Keskeny (Barlow Condensed)", file: "barlow" },
+  { family: "Montserrat", name: "Modern (Montserrat)", file: "montserrat" },
+  { family: "Liberation Serif", name: "Talpas (Times jellegű)", file: "serif" },
+  { family: "Liberation Mono", name: "Írógép (Courier jellegű)", file: "mono" },
+];
+for (const f of FONTS)
+  for (const weight of ["normal", "bold"])
+    for (const style of ["normal", "italic"])
+      document.fonts.add(new FontFace(f.family, `url(${f.file}-${(weight === "bold" ? "bold" : "") + (style === "italic" ? "italic" : "") || "regular"}.font)`, { weight, style }));
+// A fabric a betöltés előtt mért betűszélességet megjegyzi, ezért rajzolás előtt mindig be kell tölteni.
+const loadFont = (o) => document.fonts.load(`${o.fontStyle} ${o.fontWeight} 20px "${o.fontFamily}"`);
+
 const EXTRA = ["qr"]; // saját mező a mentett objektumokon
 
 fabric.FabricObject.ownDefaults.originX = "left";
@@ -19,7 +35,7 @@ fabric.FabricObject.ownDefaults.originY = "top";
 fabric.FabricObject.ownDefaults.touchCornerSize = 30;
 qrcode.stringToBytes = qrcode.stringToBytesFuncs["UTF-8"];
 
-let canvas, id, statusTimer, zoomStep = 0, dirty = false, loading = false, size = { w: 0, h: 0 };
+let canvas, id, clip, statusTimer, zoomStep = 0, dirty = false, loading = false, size = { w: 0, h: 0 };
 
 const roll = () => ROLLS[$("roll").value];
 const status = (msg, error = false) => {
@@ -127,6 +143,15 @@ function limitControls(o) {
   o.setControlsVisibility({ mt: frame, mb: frame, ml: frame || line, mr: frame || line, tl: !line, tr: !line, bl: !line, br: !line, mtr: !o.qr });
 }
 
+const align = (textAlign) => ({ on: (o) => o.textAlign === textAlign, props: () => ({ textAlign }) });
+const TOGGLES = {
+  bold: { on: (o) => o.fontWeight === "bold", props: (on) => ({ fontWeight: on ? "normal" : "bold" }) },
+  italic: { on: (o) => o.fontStyle === "italic", props: (on) => ({ fontStyle: on ? "normal" : "italic" }) },
+  underline: { on: (o) => o.underline, props: (on) => ({ underline: !on }) },
+  invert: { on: (o) => o.fill === "#fff", props: (on) => (on ? { fill: "#000", textBackgroundColor: "" } : { fill: "#fff", textBackgroundColor: "#000" }) },
+  alignLeft: align("left"), alignCenter: align("center"), alignRight: align("right"),
+};
+
 function showProps() {
   const o = canvas.getActiveObject();
   $("props").hidden = !o;
@@ -137,18 +162,47 @@ function showProps() {
   $("content").value = text ? o.text : o.qr || "";
   if (text) {
     $("size").value = Math.round(o.fontSize * o.scaleY);
-    $("bold").checked = o.fontWeight === "bold";
+    $("font").value = o.fontFamily;
+    $("lineHeight").value = Math.round(o.lineHeight * 10) / 10;
+    for (const [button, { on }] of Object.entries(TOGGLES)) $(button).setAttribute("aria-pressed", on(o));
   }
 }
 
-function editText(props) {
+async function editText(props) {
   const o = canvas.getActiveObject();
   if (!(o instanceof fabric.IText)) return;
+  try {
+    await loadFont({ fontFamily: o.fontFamily, fontWeight: o.fontWeight, fontStyle: o.fontStyle, ...props });
+  } catch { return status("A betűtípus nem tölthető be", true); }
   o.set(props);
   o.setCoords();
   canvas.requestRenderAll();
   dirty = true;
+  showProps();
 }
+
+async function copy() {
+  const o = canvas.getActiveObject();
+  if (o) clip = await o.clone(EXTRA);
+}
+
+async function paste() {
+  if (!clip) return;
+  // Kábelcímkén az eleje a hátuljára másolódik, ugyanarra a helyre; egyébként kicsit eltolva.
+  const flip = flagRoll() && clip.getCenterPoint().x < roll().flag * DOTS;
+  clip.set({ left: clip.left + (flip ? roll().flag * DOTS : 10), top: clip.top + (flip ? 0 : 10) });
+  const o = await clip.clone(EXTRA);
+  canvas.discardActiveObject();
+  if (o instanceof fabric.ActiveSelection) {
+    o.canvas = canvas;
+    o.forEachObject((child) => canvas.add(child));
+    o.setCoords();
+    canvas.setActiveObject(o);
+    canvas.requestRenderAll();
+  } else add(o);
+}
+
+const duplicate = async () => { await copy(); await paste(); };
 
 function remove() {
   canvas.remove(...canvas.getActiveObjects());
@@ -178,6 +232,7 @@ const mayLeave = () => !dirty || confirm("A nem mentett módosítások elvesznek
 async function show(doc, docId) {
   loading = true;
   try {
+    await Promise.all(doc.canvas.objects.filter((o) => o.fontFamily).map((o) => loadFont({ fontStyle: "normal", fontWeight: "normal", ...o })));
     await canvas.loadFromJSON(doc.canvas);
     id = docId;
     $("name").value = doc.name;
@@ -234,9 +289,10 @@ function png() {
 }
 
 async function init() {
-  await Promise.all([document.fonts.load("20px Label"), document.fonts.load("bold 20px Label")]);
+  await document.fonts.load("20px Label");
   canvas = new fabric.Canvas("canvas", { backgroundColor: "#fff" });
   canvas.wrapperEl.append($("shape"));
+  $("font").append(...FONTS.map((f) => new Option(f.name, f.family)));
   $("roll").append(...ROLLS.map((r, i) => new Option(r.name, i)));
 
   for (const e of ["selection:created", "selection:updated", "selection:cleared", "text:changed"]) canvas.on(e, showProps);
@@ -248,7 +304,9 @@ async function init() {
   $("w").onchange = $("h").onchange = () => { resize(); dirty = true; };
   $("name").oninput = () => { dirty = true; };
   $("size").onchange = () => { if ($("size").valueAsNumber >= 8) editText({ fontSize: $("size").valueAsNumber, scaleX: 1, scaleY: 1 }); };
-  $("bold").onchange = () => editText({ fontWeight: $("bold").checked ? "bold" : "normal" });
+  $("lineHeight").onchange = () => { if ($("lineHeight").valueAsNumber >= 0.7) editText({ lineHeight: $("lineHeight").valueAsNumber }); };
+  $("font").onchange = () => editText({ fontFamily: $("font").value });
+  for (const [button, { on: isOn, props }] of Object.entries(TOGGLES)) on(button, () => editText(props(isOn(canvas.getActiveObject()))));
   $("content").oninput = () => editText({ text: $("content").value });
   $("content").onchange = () => {
     const o = canvas.getActiveObject();
@@ -268,7 +326,7 @@ async function init() {
   let width = innerWidth; // csak szélességváltásra: a mobil billentyűzet a magasságot változtatja
   addEventListener("resize", () => { if (innerWidth !== width) { width = innerWidth; fit(); } });
   setupPan();
-  on("text", () => add(new fabric.IText("Szöveg", { left: 8, top: 8, fontFamily: "Label", fontSize: 32 })));
+  on("text", () => add(new fabric.IText("Szöveg", { left: 8, top: 8, fontFamily: "Label", fontSize: 32, fill: "#000" })));
   on("qr", () => {
     const q = qrPath("https://");
     q.scale(Math.max(1, Math.floor((Math.min(size.w, size.h) - 16) / q.width)));
@@ -301,10 +359,16 @@ async function init() {
     canvas.requestRenderAll();
     dirty = true;
   });
+  on("duplicate", duplicate);
   on("front", () => { canvas.bringObjectToFront(canvas.getActiveObject()); dirty = true; });
   on("remove", remove);
   addEventListener("keydown", (e) => {
-    if (["Delete", "Backspace"].includes(e.key) && !e.target.closest("input, textarea, select") && !canvas.getActiveObject()?.isEditing) remove();
+    if (e.target.closest("input, textarea, select") || canvas.getActiveObject()?.isEditing) return;
+    if (["Delete", "Backspace"].includes(e.key)) return remove();
+    const action = (e.ctrlKey || e.metaKey) && { c: copy, v: paste, d: duplicate }[e.key.toLowerCase()];
+    if (!action || (action !== paste && !canvas.getActiveObject())) return;
+    e.preventDefault();
+    action().catch((err) => status(err.message, true));
   });
   addEventListener("beforeunload", (e) => { if (dirty) e.preventDefault(); });
 

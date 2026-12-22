@@ -106,7 +106,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Cache-Control", "max-age=604800" if ctype.startswith("font/") else "no-cache")
         self.end_headers()
         self.wfile.write(body)
 
@@ -141,7 +141,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(file.read_bytes())
         name = path.lstrip("/") or "index.html"
         if self.command == "GET" and name in os.listdir(STATIC):
-            return self.reply((STATIC / name).read_bytes(), ctype=mimetypes.guess_type(name)[0] or "application/octet-stream")
+            return self.reply((STATIC / name).read_bytes(), ctype=mimetypes.guess_type(name)[0] or "font/sfnt")
         return self.reply({"error": "Nincs ilyen oldal"}, 404)
 
     def handle_request_safely(self):

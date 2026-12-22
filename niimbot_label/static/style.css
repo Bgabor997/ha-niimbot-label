@@ -1,5 +1,3 @@
-@font-face { font-family: Label; src: url(DejaVuSans.ttf); }
-@font-face { font-family: Label; font-weight: bold; src: url(DejaVuSans-Bold.ttf); }
 :root {
   color-scheme: light dark;
   --bg: light-dark(#f3f5f8, #111418); --card: light-dark(#fff, #1c2127); --line: light-dark(#dce1e8, #323942);
@@ -53,10 +51,13 @@ label { display: grid; gap: 4px; font-size: .85rem; color: var(--muted); }
 label > :is(input, select, textarea) { font-size: 1rem; color: var(--text); width: 100%; min-width: 0; }
 textarea { resize: vertical; }
 .fields { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.toggles { display: flex; }
+.toggles button { width: 44px; padding: 0; border-radius: 0; margin-left: -1px; }
+.toggles button:first-child { border-radius: 10px 0 0 10px; margin-left: 0; }
+.toggles button:last-child { border-radius: 0 10px 10px 0; }
+.toggles [aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .fields > label { flex: 1 1 110px; }
 .fields > .grow { flex: 3 1 220px; }
-.check { display: flex; align-items: center; gap: 8px; min-height: 44px; }
-.check > input { width: 22px; height: 22px; min-height: 0; accent-color: var(--accent); }
 
 #status { position: fixed; z-index: 5; top: 68px; left: 50%; translate: -50%; width: max-content; max-width: calc(100vw - 24px); padding: 10px 16px; border-radius: 10px; background: var(--text); color: var(--bg); box-shadow: 0 4px 16px #0005; pointer-events: none; }
 #status:empty { display: none; }
