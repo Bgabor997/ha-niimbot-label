@@ -2,8 +2,13 @@
 const test = require("node:test");
 const assert = require("node:assert");
 const { NiimbotAbstractClient, NiimbotNodeBleClient, NiimbotPacket } = require("@mmote/niimbluelib");
-let device; // a rádió helyett: ezt találja meg a keresés, vagy hibát ad
-NiimbotNodeBleClient.prototype.getDevice = async () => { if (!device) throw new Error("Device not found"); return device; };
+let device; // a rádió helyett: ezt találja meg a keresés; foglalt (links > 0) nyomtató nem látszik
+NiimbotNodeBleClient.prototype.getDevice = async () => { if (!device || device.links) throw new Error("Device not found"); return device; };
+require("node:child_process").execFile = (cmd, args, opts, done) => { // hcitool helyett
+  if (args[0] === "ledc") { assert.equal(args[1], "64"); device.links--; }
+  done(null, "Connections:\n\t< LE 11:22:33:44:55:66 handle 65 state 1 lm CENTRAL \n" + (device?.links ? "\t< LE AA:BB:CC:DD:EE:01 handle 64 state 1 lm CENTRAL \n" : ""));
+};
+const address = "aa:bb:cc:dd:ee:01";
 const broken = NiimbotAbstractClient.prototype.processRawPacket;
 require("./resync.cjs");
 
@@ -32,7 +37,6 @@ function peripheral(failures) {
   return {
     links: 0, connects: 0, on() {},
     async connectAsync() { this.links++; this.connects++; },
-    async disconnectAsync() { this.links--; },
     async discoverServicesAsync() {
       if (this.connects <= failures) throw new Error("szolgáltatáshiba");
       return [{ uuid: "e7810a71", discoverCharacteristicsAsync: async () => [channel] }];
@@ -43,16 +47,23 @@ function peripheral(failures) {
 test("csatlakozási hiba után bont és újrapróbálja", async () => {
   const c = new NiimbotNodeBleClient();
   device = peripheral(1);
-  await c.connectToDevice("x");
+  await c.connectToDevice(address);
   assert.deepEqual([device.links, device.connects, c.isConnected()], [1, 2, true]);
 });
 test("tartós hibánál sem marad foglalt a nyomtató", async () => {
   const c = new NiimbotNodeBleClient();
   device = peripheral(9);
-  await assert.rejects(c.connectToDevice("x"), /szolgáltatáshiba/);
-  assert.deepEqual([device.links, device.connects, c.isConnected()], [0, 2, false]);
+  await assert.rejects(c.connectToDevice(address), /szolgáltatáshiba/);
+  assert.deepEqual([device.links, device.connects, c.isConnected()], [0, 3, false]);
+});
+test("korábbról beragadt kapcsolatot is bont", async () => {
+  const c = new NiimbotNodeBleClient();
+  device = peripheral(0);
+  device.links = 1;
+  await c.connectToDevice(address);
+  assert.deepEqual([device.links, device.connects, c.isConnected()], [1, 1, true]);
 });
 test("nem található nyomtatónál nincs újrapróbálás", async () => {
   device = undefined;
-  await assert.rejects(new NiimbotNodeBleClient().connectToDevice("x"), /not found/);
+  await assert.rejects(new NiimbotNodeBleClient().connectToDevice(address), /not found/);
 });
