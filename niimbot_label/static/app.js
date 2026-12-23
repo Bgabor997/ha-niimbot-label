@@ -255,6 +255,46 @@ function setupPan() {
   canvas.on("mouse:up", () => { from = null; });
 }
 
+const currentDoc = () => ({
+  name: $("name").value.trim(), roll: roll().name, w: $("w").valueAsNumber, h: $("h").valueAsNumber, canvas: canvas.toObject(EXTRA),
+});
+
+// Piszkozat: a nem mentett terv a böngészőben marad, mert a HA-ban elnavigálva a beágyazott oldal kérdés nélkül bezárul.
+const DRAFT = "niimbot-draft";
+let drafted = false, draftFailed = false;
+function saveDraft() {
+  if (loading) return;
+  if (!dirty) {
+    if (drafted) localStorage.removeItem(DRAFT);
+    drafted = false;
+    return;
+  }
+  const draft = JSON.stringify({ id, doc: currentDoc() });
+  if (draft === localStorage.getItem(DRAFT)) return;
+  try {
+    localStorage.setItem(DRAFT, draft);
+    drafted = true;
+  } catch { // nagy képpel betelhet a böngésző tárhelye
+    if (!draftFailed) status(t("A terv túl nagy az automatikus piszkozathoz, mentsd el"), true);
+    draftFailed = true;
+  }
+}
+
+async function restoreDraft() {
+  const draft = localStorage.getItem(DRAFT);
+  if (!draft) return false;
+  try {
+    const { id: draftId, doc } = JSON.parse(draft);
+    await show(doc, draftId);
+  } catch (e) {
+    status(t("A piszkozat nem tölthető be: {error}", { error: e.message }), true);
+    return false;
+  }
+  dirty = drafted = true;
+  status(t("A nem mentett terved visszaállítva"));
+  return true;
+}
+
 const mayLeave = () => !dirty || confirm(t("A nem mentett módosítások elvesznek. Folytatod?"));
 
 async function show(doc, docId) {
@@ -317,18 +357,76 @@ async function searchHomebox() {
   const query = $("homeboxQuery").value.trim();
   const items = query ? await api("GET", "homebox?q=" + encodeURIComponent(query)) : [];
   if (query !== $("homeboxQuery").value.trim()) return; // közben tovább gépelt
+  showItems(items);
+  if (query && !items.length) status(t("Nincs találat a Homeboxban"));
+}
+
+const picks = (only = "") => [...$("homeboxItems").querySelectorAll("input" + only)];
+function showPicks() {
+  const count = picks(":checked").length;
+  $("batch").hidden = !picks().length;
+  $("pickAll").checked = count > 0 && count === picks().length;
+  $("printBatch").textContent = t("Kijelöltek nyomtatása ({count})", { count });
+}
+
+function showItems(items) {
   $("homeboxItems").replaceChildren(...items.map((item) => {
-    const li = document.createElement("li"), open = document.createElement("button"), place = document.createElement("small");
+    const li = document.createElement("li"), open = document.createElement("button"), place = document.createElement("small"), pick = document.createElement("input");
+    pick.type = "checkbox";
+    pick.item = item;
+    pick.setAttribute("aria-label", t("{name} kijelölése", item));
+    pick.onchange = showPicks;
     open.className = "open";
     place.textContent = [item.asset, item.place].filter(Boolean).join(" · ");
     open.append(item.name, place);
     open.onclick = async () => {
       try { if (mayLeave()) { await homeboxLabel(item); toggleMenu(false); } } catch (e) { status(e.message, true); }
     };
-    li.append(open);
+    li.append(pick, open);
+    if (item.location) {
+      const inside = document.createElement("button");
+      inside.textContent = t("Tartalma");
+      inside.onclick = async () => {
+        try {
+          const content = await api("GET", "homebox?place=" + item.id);
+          if (content.length) showItems(content);
+          else status(t("Ez a hely üres"));
+        } catch (e) { status(e.message, true); }
+      };
+      li.append(inside);
+    }
     return li;
   }));
-  if (query && !items.length) status(t("Nincs találat a Homeboxban"));
+  showPicks();
+}
+
+// A kijelölt tételek címkéi egymás után, egyesével; hiba után a még ki nem nyomtatottak maradnak kijelölve.
+async function printBatch() {
+  const boxes = picks(":checked"), count = boxes.length;
+  if (!count) return status(t("Előbb jelölj ki tételeket"), true);
+  if (!ready()) return status(printerHint(), true);
+  if (!$("density").reportValidity() || !mayLeave()) return;
+  if (!confirm(t("{count} címke nyomtatása erre: {type}. Mehet?", { count, type: t(roll().name) }))) return;
+  toggleMenu(false);
+  document.body.inert = true; // nyomtatás közben a vászon nem szerkeszthető
+  let done = 0, warning;
+  try {
+    for (const box of boxes) {
+      status(t("Nyomtatás: {n}/{count}…", { n: done + 1, count }));
+      await homeboxLabel(box.item);
+      warning = (await printLabel(1)).warning || warning;
+      box.checked = false;
+      done++;
+    }
+    await blank();
+  } catch (e) {
+    throw new Error(t("{done}/{count} címke kész, utána hiba: {error}", { done, count, error: e.message }));
+  } finally {
+    document.body.inert = false;
+    showPicks();
+    await loadStock().catch(() => {});
+  }
+  warn(t("{count} címke kinyomtatva", { count }), warning);
 }
 
 async function listDesigns() {
@@ -475,6 +573,15 @@ function png() {
   } finally { fit(); }
 }
 
+async function printLabel(copies) {
+  const r = await api("POST", "print", {
+    ...rollArgs(), design: $("name").value.trim(), image: png(), copies,
+    density: $("density").valueAsNumber, direction: PRINTERS[roll().type].direction,
+  });
+  if (r.roll) useIdentified(r.roll.type);
+  return r;
+}
+
 async function init() {
   await loadLanguage();
   await document.fonts.load("20px Label");
@@ -514,6 +621,8 @@ async function init() {
   };
 
   on("new", async () => { if (mayLeave()) { await blank(); toggleMenu(false); } });
+  $("pickAll").onchange = () => { for (const box of picks()) box.checked = $("pickAll").checked; showPicks(); };
+  on("printBatch", printBatch);
   let typing;
   $("homeboxQuery").oninput = () => {
     clearTimeout(typing);
@@ -574,9 +683,7 @@ async function init() {
   on("save", async () => {
     if (!$("name").value.trim()) return status(t("Adj nevet a címkének"), true);
     canvas.discardActiveObject(); // csoportos kijelölésben az objektumok koordinátái relatívak
-    await api("PUT", "designs/" + id, {
-      name: $("name").value.trim(), roll: roll().name, w: $("w").valueAsNumber, h: $("h").valueAsNumber, canvas: canvas.toObject(EXTRA),
-    });
+    await api("PUT", "designs/" + id, currentDoc());
     dirty = false;
     await listDesigns();
     status(t("Elmentve"));
@@ -584,7 +691,8 @@ async function init() {
   on("scan", async () => {
     status(t("Keresés (kb. 6 mp)…"));
     const { devices } = await api("POST", "scan");
-    const found = devices.filter((d) => /^(B1|D110)/i.test(d.name || ""));
+    // A név néha nem érkezik meg ("unknown"); a már ismert nyomtató a címéről is felismerhető.
+    const found = devices.map((d) => /^(B1|D110)/i.test(d.name || "") ? d : known().find((k) => k.address === d.address)).filter(Boolean);
     const isFound = (p) => found.some((f) => f.address === p.address);
     const all = [...known(), ...found.filter((f) => !known().some((k) => k.address === f.address))];
     savePrinters([...all.filter(isFound), ...all.filter((p) => !isFound(p))]); // az aktív csak akkor változik, ha most nem látszik
@@ -615,16 +723,15 @@ async function init() {
     if (!ready()) return status(printerHint(), true);
     if (!$("copies").reportValidity() || !$("density").reportValidity()) return;
     status(t("Nyomtatás…"));
-    const r = await api("POST", "print", {
-      ...rollArgs(), design: $("name").value.trim(), image: png(), copies: $("copies").valueAsNumber,
-      density: $("density").valueAsNumber, direction: PRINTERS[roll().type].direction,
-    });
-    if (r.roll) useIdentified(r.roll.type);
+    const r = await printLabel($("copies").valueAsNumber);
     await loadStock().catch(() => {}); // a címke kész, a készletnézet hibája ne látsszon nyomtatási hibának
     warn(r.roll ? t("Kinyomtatva, a tekercsen {left} címke maradt", { left: r.roll.left }) : t("Kinyomtatva"), r.warning);
   });
 
-  await blank();
+  if (!(await restoreDraft())) await blank();
+  setInterval(saveDraft, 2000);
+  addEventListener("pagehide", saveDraft);
+  document.addEventListener("visibilitychange", saveDraft);
   await loadStock();
 }
 init().catch((e) => status(e.message, true));

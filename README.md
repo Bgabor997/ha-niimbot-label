@@ -15,17 +15,19 @@ Design labels from the HA sidebar, keep them in shared storage, and print them o
 If you have a D110_M, update its firmware before printing: several
 [bricked printers](https://github.com/MultiMote/niimbluelib/issues/1) were reported with old versions.
 
+Unsaved designs are kept as a draft in the browser and come back when you return to the page.
+
 ## Stock
 
 The **Stock** view shows your rolls and the last 100 prints. After each print (or with the "Read loaded roll" button) the add-on reads the
 number of used labels from the roll's RFID tag and subtracts it from the nominal label count. If you correct the number left by hand, it
-keeps counting from your value. Prints on rolls without RFID are logged, but you have to update the number left yourself.
+keeps counting from your value. If the loaded roll is a known one of another type than the design, nothing is printed. Prints on rolls without RFID are logged, but you have to update the number left yourself.
 
 Homebox sync (optional): `homebox_url`, `homebox_token` and `homebox_items` (roll type → Homebox item). The item quantity is set to the
 number of non-empty rolls, so **add all your rolls first** and configure the sync afterwards.
 
 With `homebox_url` and `homebox_token` set, the sidebar also has a Homebox search: pick an item or location to get a new label with its name,
-asset ID and a QR code linking to it. Set `homebox_qr_url` if phones reach Homebox at a different address.
+asset ID and a QR code linking to it, or tick several (a location's **Contents** button lists the items in it) and print them in one go. Set `homebox_qr_url` if phones reach Homebox at a different address.
 
 When fewer than 20 labels of a type are left, the add-on sends a notification through `notify_service` (default: a persistent notification
 in HA; e.g. `notify.mobile_app_phone` for a phone, empty to disable).

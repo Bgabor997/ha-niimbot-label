@@ -106,7 +106,7 @@ class Test(unittest.TestCase):
         global fail_print
         job = JOB
         self.assertEqual(self.call("POST", "/api/print", job)[0], 200)
-        self.assertEqual(calls, ["/connected", "/disconnect", "/connect", "/print", "/rfid", "/disconnect"])
+        self.assertEqual(calls, ["/connected", "/disconnect", "/connect", "/rfid", "/print", "/rfid", "/disconnect"])
         self.assertEqual(self.call("POST", "/api/print", {**job, "copies": 0})[0], 400)
         fail_print = True
         code, body = self.call("POST", "/api/print", job)
@@ -130,7 +130,14 @@ class Test(unittest.TestCase):
             "type": kind, "total": 60, "left": 48, "uuid": "u1", "barcode": "697", "used": 5}, "warning": None})
         # új RFID ismert vonalkóddal: a másik bontatlan tekercs, akkor is, ha más típus van kiválasztva
         tag = {**tag, "uuid": "u2", "usedPaper": 1}
-        self.call("POST", "/api/print", {**JOB, "roll": "más"})
+        self.call("POST", "/api/stock/read", {**JOB, "roll": "más"})
+        # más típusra készült terv nem megy ki, sem ismert RFID-del, sem csak a vonalkód alapján
+        for uuid in ("u2", "u3"):
+            tag["uuid"] = uuid
+            calls.clear()
+            code, body = self.call("POST", "/api/print", {**JOB, "roll": "más"})
+            self.assertEqual((code, "/print" in calls, calls[-1]), (400, False, "/disconnect"))
+            self.assertIn(kind, body["error"])
         # RFID nélkül a nyomtatás sikeres, naplózódik, de figyelmeztet
         tag = None
         code, body = self.call("POST", "/api/print", JOB)
@@ -138,7 +145,7 @@ class Test(unittest.TestCase):
         self.assertIn("RFID", body["warning"])
         stock = self.call("GET", "/api/stock")[1]
         self.assertEqual(sorted(r["left"] for r in stock["rolls"].values()), [48, 59])
-        self.assertEqual([(e["design"], e["copies"], e["type"]) for e in stock["log"]], [("", 1, kind), ("", 1, kind), ("Kábel", 2, kind)])
+        self.assertEqual([(e["design"], e["copies"], e["type"]) for e in stock["log"]], [("", 1, kind), ("Kábel", 2, kind)])
         self.assertEqual(self.call("GET", "/api/designs")[1], [])
         self.assertEqual(len(self.call("DELETE", a)[1]["rolls"]), 1)
 
@@ -161,9 +168,13 @@ class Test(unittest.TestCase):
         self.assertEqual(self.call("GET", "/api/homebox?q=x")[0], 400)
         server.OPTIONS.write_text(json.dumps({**opts, "homebox_url": opts["ble_proxy_url"], "homebox_qr_url": "https://h.example/"}))
         self.assertEqual(self.call("GET", "/api/homebox?q=l%C3%A1mpa%26x")[1], [
-            {"name": "Doboz", "asset": "", "place": "", "link": "https://h.example/location/i1"},
-            {"name": "Lámpa", "asset": "000-001", "place": "Doboz", "link": "https://h.example/a/000-001"}])
+            {"id": "i1", "location": True, "name": "Doboz", "asset": "", "place": "", "link": "https://h.example/location/i1"},
+            {"id": "i2", "location": False, "name": "Lámpa", "asset": "000-001", "place": "Doboz", "link": "https://h.example/a/000-001"}])
         self.assertIn("q=l%C3%A1mpa%26x&", calls[-1])
+        place = "1a26b3cb-a1c5-40bf-820a-4d73a1384391"
+        self.assertEqual(len(self.call("GET", "/api/homebox?place=" + place)[1]), 2)
+        self.assertIn(f"?parentIds={place}&", calls[-1])
+        self.assertEqual(self.call("GET", "/api/homebox?place=x%26q")[0], 400)
 
     def test_low_notification(self):
         global tag

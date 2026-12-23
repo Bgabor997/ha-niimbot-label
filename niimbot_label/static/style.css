@@ -34,6 +34,10 @@ svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; s
 #homebox { margin-top: 12px; }
 #homeboxItems { max-height: 40dvh; overflow: auto; margin: 0; }
 #homeboxItems .open { flex-direction: column; align-items: start; gap: 0; }
+input[type=checkbox] { width: 22px; min-height: 0; height: 22px; flex: none; margin: 11px 4px; accent-color: var(--accent); }
+#batch { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+#batch label { display: flex; align-items: center; }
+#batch button { flex: 1; }
 small { color: var(--muted); }
 .list [aria-current] { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); font-weight: 600; }
 

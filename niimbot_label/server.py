@@ -121,16 +121,19 @@ def homebox(method, path, body=None):
                    headers={"Authorization": f"Bearer {opts.get('homebox_token') or ''}"})
 
 
-def search_homebox(query):
+def search_homebox(query, place=""):
+    """Tételek és helyek név szerint, vagy a place azonosítójú hely közvetlen tartalma."""
+    if place and not UUID.fullmatch(place):
+        raise UserError(t("Hibás kérés"))
     opts = options()
     base = (opts.get("homebox_qr_url") or opts.get("homebox_url") or "").rstrip("/")
     out = []
     for location in ("true", "false"):  # a Homebox a helyeket csak külön kérve adja vissza
-        params = urllib.parse.urlencode({"q": query, "isLocation": location, "pageSize": 20})
+        params = urllib.parse.urlencode({**({"parentIds": place} if place else {"q": query}), "isLocation": location, "pageSize": 200 if place else 20})
         for item in homebox("GET", f"/entities?{params}")["items"]:
             asset = item.get("assetId") or ""
             link = f"/a/{asset}" if asset else f"/{'location' if location == 'true' else 'item'}/{item['id']}"
-            out.append({"name": item["name"], "asset": asset, "place": (item.get("parent") or {}).get("name") or "", "link": base + link})
+            out.append({"id": item["id"], "location": location == "true", "name": item["name"], "asset": asset, "place": (item.get("parent") or {}).get("name") or "", "link": base + link})
     return out
 
 
@@ -201,6 +204,15 @@ def read_tag():
     if not (isinstance(tag, dict) and tag.get("tagPresent") and tag.get("uuid") and whole(tag.get("usedPaper"), 0, 65535)):
         raise UserError(t("A nyomtató nem ismerte fel a tekercset (nincs RFID)"))
     return tag
+
+
+def check_roll(tag, kind):
+    """Nyomtatás előtt: ha a bent lévő tekercs ismert, de más típusú, ne menjen kárba címke."""
+    rolls = load_stock()["rolls"].values()
+    same = next((r for r in rolls if r["uuid"] == tag["uuid"]), None) or next((r for r in rolls if r["barcode"] and r["barcode"] == tag.get("barCode")), None)
+    if same and same["type"] != kind:
+        raise UserError(t("A nyomtatóban {loaded} tekercs van, a terv viszont {type} típusú. Válaszd ki a bent lévő típust, vagy cseréld ki a tekercset.",
+                          loaded=t(same["type"]), type=t(kind)))
 
 
 def update_roll(stock, tag, kind, count):
@@ -289,6 +301,12 @@ def print_label(body):
     with ble:
         connect(address)
         try:
+            try:
+                loaded = read_tag()
+            except UserError:  # RFID nélküli tekercsre is lehet nyomtatni
+                loaded = None
+            if loaded:
+                check_roll(loaded, kind)
             proxy("POST", "/print", job, timeout=600)
             # Innentől a címke kész: a készlet hibája csak figyelmeztetés, különben újranyomtatná a felhasználó.
             tag = warning = None
@@ -344,7 +362,8 @@ class Handler(BaseHTTPRequestHandler):
         if call == ("GET", "/api/stock"):
             return self.reply(stock_view())
         if call == ("GET", "/api/homebox"):
-            return self.reply(search_homebox(urllib.parse.parse_qs(query).get("q", [""])[0]))
+            args = urllib.parse.parse_qs(query)
+            return self.reply(search_homebox(args.get("q", [""])[0], args.get("place", [""])[0]))
         if call == ("POST", "/api/stock/read"):
             return self.reply(read_roll(self.body()))
         if m := ROLL.fullmatch(path):
