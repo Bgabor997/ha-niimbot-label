@@ -6,6 +6,7 @@ import re
 import threading
 import urllib.error
 import urllib.request
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -14,7 +15,10 @@ OPTIONS = Path(os.environ.get("OPTIONS_FILE", "/data/options.json"))
 INGRESS = os.environ.get("ALLOWED_CLIENT", "172.30.32.2")  # csak a HA ingress érheti el, az intézi a bejelentkezést
 MAX_BODY = 15 * 1024 * 1024
 DESIGN = re.compile(r"/api/designs/([0-9a-f]{32})")
+ROLL = re.compile(r"/api/stock/([0-9a-f]{32})")
+UUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 ble = threading.Lock()  # a proxy egyszerre egy nyomtatóhoz tud csatlakozni
+stock_lock = threading.Lock()
 
 
 class UserError(Exception):
@@ -34,6 +38,8 @@ def storage():
 def list_designs():
     out = []
     for f in storage().glob("*.json"):
+        if f.name == "stock.json":
+            continue
         try:
             out.append({"id": f.stem, "name": json.loads(f.read_text())["name"]})
         except (ValueError, KeyError, TypeError):
@@ -44,7 +50,10 @@ def list_designs():
 def save_design(design_id, body):
     if not isinstance(body, dict) or not str(body.get("name") or "").strip() or not isinstance(body.get("canvas"), dict):
         raise UserError("Hiányzik a terv neve vagy tartalma")
-    target = storage() / f"{design_id}.json"
+    write_json(storage() / f"{design_id}.json", body)
+
+
+def write_json(target, body):
     tmp = target.with_suffix(".tmp")
     with tmp.open("w") as f:
         json.dump(body, f, ensure_ascii=False)
@@ -54,11 +63,14 @@ def save_design(design_id, body):
 
 
 def proxy(method, path, body=None, timeout=60):
-    base = options()["ble_proxy_url"].rstrip("/")
+    return request("BLE proxy", options()["ble_proxy_url"], method, path, body, timeout)
+
+
+def request(name, base, method, path, body=None, timeout=60, headers=None):
     if not base.startswith(("http://", "https://")):
-        raise UserError("Nincs megadva a BLE proxy címe az addon beállításaiban")
-    req = urllib.request.Request(base + path, method=method, data=None if body is None else json.dumps(body).encode(),
-                                 headers={"Content-Type": "application/json"})
+        raise UserError(f"Nincs megadva a {name} címe az addon beállításaiban")
+    req = urllib.request.Request(base.rstrip("/") + path, method=method, data=None if body is None else json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json", **(headers or {})})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.load(r)
@@ -67,32 +79,175 @@ def proxy(method, path, body=None, timeout=60):
             msg = json.load(e)["error"]
         except (ValueError, KeyError, TypeError):
             msg = f"HTTP {e.code}"
-        raise UserError(f"BLE proxy hiba: {msg}") from e
+        raise UserError(f"{name} hiba: {msg}") from e
     except (OSError, ValueError) as e:
-        raise UserError(f"A BLE proxy nem érhető el vagy nem válaszolt: {e}") from e
+        raise UserError(f"A {name} nem érhető el vagy nem válaszolt: {e}") from e
+
+
+def load_stock():
+    try:
+        return json.loads((storage() / "stock.json").read_text())
+    except FileNotFoundError:
+        return {"rolls": {}, "log": []}
+    except ValueError as e:
+        raise UserError("Hibás készletfájl (stock.json)") from e
+
+
+def stock_view(warning=None):
+    stock = load_stock()
+    return {"rolls": stock["rolls"], "log": stock["log"][:-101:-1], "warning": warning}
+
+
+def sync_homebox(stock, types):
+    """A megváltozott típusok Homebox tételének mennyisége = a nem üres tekercsek száma. Hibaüzenetet ad vissza, nem dob."""
+    opts = options()
+    try:
+        for item in opts.get("homebox_items") or []:
+            if item["roll"] not in types:
+                continue
+            if not (found := UUID.search(item["item"])):
+                raise UserError(f"Hibás Homebox tétel az addon beállításaiban: {item['roll']}")
+            count = sum(r["type"] == item["roll"] and r["left"] > 0 for r in stock["rolls"].values())
+            request("Homebox", opts.get("homebox_url") or "", "PATCH", f"/api/v1/entities/{found[0]}", {"id": found[0], "quantity": count},
+                    timeout=10, headers={"Authorization": f"Bearer {opts.get('homebox_token') or ''}"})
+    except UserError as e:
+        return str(e)
+    return None
+
+
+def whole(value, low, high):
+    return type(value) is int and low <= value <= high
+
+
+def save_roll(roll_id, body):
+    if not isinstance(body, dict):
+        raise UserError("Hibás tekercs")
+    with stock_lock:
+        stock = load_stock()
+        old = stock["rolls"].get(roll_id, {"uuid": "", "barcode": "", "used": 0})
+        roll = {**old, **{k: body[k] for k in ("type", "total", "left") if k in body}}
+        if not (isinstance(roll.get("type"), str) and 0 < len(roll["type"]) <= 80 and whole(roll.get("total"), 1, 10000)
+                and whole(roll.get("left"), 0, roll["total"])):
+            raise UserError("Hibás tekercs: a maradék nem lehet több az összesnél")
+        stock["rolls"][roll_id] = roll
+        write_json(storage() / "stock.json", stock)
+        return stock_view(sync_homebox(stock, {roll["type"], old.get("type")}))
+
+
+def delete_roll(roll_id):
+    with stock_lock:
+        stock = load_stock()
+        roll = stock["rolls"].pop(roll_id, None)
+        write_json(storage() / "stock.json", stock)
+        return stock_view(sync_homebox(stock, {roll["type"]}) if roll else None)
+
+
+def read_tag():
+    """A csatlakoztatott nyomtatóban lévő tekercs RFID adatai."""
+    info = proxy("GET", "/rfid")
+    tag = info.get("labelRfidInfo") if isinstance(info, dict) else None
+    if not (isinstance(tag, dict) and tag.get("tagPresent") and tag.get("uuid") and whole(tag.get("usedPaper"), 0, 65535)):
+        raise UserError("A nyomtató nem ismerte fel a tekercset (nincs RFID)")
+    return tag
+
+
+def update_roll(stock, tag, kind, count):
+    """Az RFID-hez tartozó tekercs maradékának frissítése; új RFID-nél egy még nem azonosított tekercshez köti, vagy újat vesz fel."""
+    rolls, used = stock["rolls"], tag["usedPaper"]
+    for roll_id, roll in rolls.items():
+        if roll["uuid"] == tag["uuid"]:
+            # Csak a különbséget vonja le, így a kézi javítás megmarad.
+            roll["left"] = min(roll["total"], max(0, roll["left"] - (used - roll["used"])))
+            roll["used"] = used
+            return roll_id
+    barcode = tag.get("barCode") or ""
+    if same := next((r for r in rolls.values() if barcode and r["barcode"] == barcode), None):
+        kind, count = same["type"], same["total"]
+    free = [i for i, r in rolls.items() if not r["uuid"] and r["type"] == kind and r["left"] > 0]
+    roll_id = min(free, key=lambda i: rolls[i]["left"]) if free else os.urandom(16).hex()
+    total = rolls[roll_id]["total"] if free else count
+    # Az RFID összes darabszáma (allPaper) a valódinál nagyobb (60-as tekercsen 72), ezért a névlegesből számol.
+    rolls[roll_id] = {"type": kind, "total": total, "left": max(0, total - used), "uuid": tag["uuid"], "barcode": barcode, "used": used}
+    return roll_id
+
+
+def record(tag, kind, count, entry=None):
+    with stock_lock:
+        stock = load_stock()
+        roll_id = update_roll(stock, tag, kind, count) if tag else None
+        if entry:
+            stock["log"].append({"time": datetime.now(timezone.utc).isoformat(timespec="seconds"), **entry,
+                                 "type": stock["rolls"][roll_id]["type"] if tag else kind})
+        write_json(storage() / "stock.json", stock)
+        if not tag:
+            return None, None
+        roll = stock["rolls"][roll_id]
+        return roll, sync_homebox(stock, {roll["type"]})
+
+
+def connect(address):
+    if proxy("GET", "/connected")["connected"]:  # beragadt kapcsolat egy korábbi hibából
+        proxy("POST", "/disconnect", {})
+    proxy("POST", "/connect", {"transport": "ble", "address": address})
+
+
+def disconnect():
+    try:
+        proxy("POST", "/disconnect", {})
+    except UserError as e:  # a nyomtatás eredményét ne takarja el
+        print(f"Bontás sikertelen: {e}")
+
+
+def roll_args(body):
+    try:
+        address, kind, count = str(body["address"]), str(body["roll"]), int(body["count"])
+    except (KeyError, TypeError, ValueError) as e:
+        raise UserError("Hibás kérés") from e
+    if not (address and 0 < len(kind) <= 80 and 1 <= count <= 10000):
+        raise UserError("Hibás kérés")
+    return address, kind, count
+
+
+def read_roll(body):
+    address, kind, count = roll_args(body)
+    with ble:
+        connect(address)
+        try:
+            tag = read_tag()
+        finally:
+            disconnect()
+    roll, warning = record(tag, kind, count)
+    return {"roll": roll, "warning": warning}
 
 
 def print_label(body):
+    address, kind, count = roll_args(body)
     try:
         job = {"imageBase64": str(body["image"]), "quantity": int(body["copies"]), "density": int(body["density"]),
                "printDirection": body["direction"]}
-        address = str(body["address"])
     except (KeyError, TypeError, ValueError) as e:
         raise UserError("Hibás nyomtatási kérés") from e
-    if not (address and 1 <= job["quantity"] <= 50 and 1 <= job["density"] <= 5 and job["printDirection"] in ("left", "top")):
+    if not (1 <= job["quantity"] <= 50 and 1 <= job["density"] <= 5 and job["printDirection"] in ("left", "top")):
         raise UserError("Hibás nyomtatási kérés")
     with ble:
-        if proxy("GET", "/connected")["connected"]:  # beragadt kapcsolat egy korábbi hibából
-            proxy("POST", "/disconnect", {})
-        proxy("POST", "/connect", {"transport": "ble", "address": address})
+        connect(address)
         try:
             proxy("POST", "/print", job, timeout=600)
-        finally:
+            # Innentől a címke kész: a készlet hibája csak figyelmeztetés, különben újranyomtatná a felhasználó.
+            tag = warning = None
             try:
-                proxy("POST", "/disconnect", {})
-            except UserError as e:  # a nyomtatás eredményét ne takarja el
-                print(f"Bontás sikertelen: {e}")
-    return {"ok": True}
+                tag = read_tag()
+            except UserError as e:
+                warning = f"a készlet nem frissült: {e}"
+        finally:
+            disconnect()
+    roll = None
+    try:
+        roll, sync_warning = record(tag, kind, count, {"design": str(body.get("design") or "")[:80], "copies": job["quantity"]})
+        warning = warning or sync_warning
+    except (UserError, OSError) as e:
+        warning = f"a készlet nem frissült: {e}"
+    return {"roll": roll, "warning": warning}
 
 
 def scan():
@@ -129,6 +284,15 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(scan())
         if call == ("POST", "/api/print"):
             return self.reply(print_label(self.body()))
+        if call == ("GET", "/api/stock"):
+            return self.reply(stock_view())
+        if call == ("POST", "/api/stock/read"):
+            return self.reply(read_roll(self.body()))
+        if m := ROLL.fullmatch(path):
+            if self.command == "PUT":
+                return self.reply(save_roll(m[1], self.body()))
+            if self.command == "DELETE":
+                return self.reply(delete_roll(m[1]))
         if m := DESIGN.fullmatch(path):
             file = storage() / f"{m[1]}.json"
             if self.command == "PUT":

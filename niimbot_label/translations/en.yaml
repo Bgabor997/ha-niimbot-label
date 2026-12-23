@@ -5,3 +5,11 @@ configuration:
   ble_proxy_url:
     name: BLE proxy címe
     description: "A niimblue-node szerver címe, pl. http://192.168.1.50:5000"
+  homebox_url:
+    name: Homebox címe
+    description: "Nem kötelező, pl. http://192.168.1.60:7745"
+  homebox_token:
+    name: Homebox API-kulcs
+  homebox_items:
+    name: Homebox tételek
+    description: "Tekercstípusonként a Homebox tétel címe vagy azonosítója (item). A tétel mennyisége a nem üres tekercsek száma lesz, ezért előbb vedd fel az összes tekercset a Készlet nézetben."

@@ -1,6 +1,7 @@
 """python3 -m unittest test_server"""
 import json
 import os
+import re
 import tempfile
 import threading
 import unittest
@@ -11,8 +12,11 @@ from pathlib import Path
 
 import server
 
+JOB = {"image": "eA==", "copies": 1, "density": 3, "direction": "top", "address": "aa:bb", "roll": "D110 – 40×12", "count": 155}
 calls = []
 fail_print = False
+tag = None
+patches = []
 
 
 class FakeProxy(BaseHTTPRequestHandler):
@@ -27,7 +31,19 @@ class FakeProxy(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(json.dumps({"error": "nincs papír"} if bad else {"connected": True, "devices": []}).encode())
 
-    do_GET = answer
+    def do_GET(self):
+        if self.path != "/rfid":
+            return self.answer()
+        calls.append(self.path)
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(json.dumps({"labelRfidInfo": tag or {"tagPresent": False}}).encode())
+
+    def do_PATCH(self):  # Homebox
+        patches.append((self.path, self.headers["Authorization"], json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"{}")
 
     def log_message(self, *a):
         pass
@@ -41,9 +57,10 @@ def start(handler):
 
 class Test(unittest.TestCase):
     def setUp(self):
-        global fail_print
-        fail_print = False
+        global fail_print, tag
+        fail_print, tag = False, None
         calls.clear()
+        patches.clear()
         self.dir = Path(tempfile.mkdtemp())
         server.OPTIONS = self.dir / "options.json"
         server.OPTIONS.write_text(json.dumps({"storage_path": str(self.dir / "d"), "ble_proxy_url": start(FakeProxy)}))
@@ -78,14 +95,62 @@ class Test(unittest.TestCase):
 
     def test_print(self):
         global fail_print
-        job = {"image": "eA==", "copies": 1, "density": 3, "direction": "top", "address": "aa:bb"}
+        job = JOB
         self.assertEqual(self.call("POST", "/api/print", job)[0], 200)
-        self.assertEqual(calls, ["/connected", "/disconnect", "/connect", "/print", "/disconnect"])
+        self.assertEqual(calls, ["/connected", "/disconnect", "/connect", "/print", "/rfid", "/disconnect"])
         self.assertEqual(self.call("POST", "/api/print", {**job, "copies": 0})[0], 400)
         fail_print = True
         code, body = self.call("POST", "/api/print", job)
         self.assertEqual((code, calls[-1]), (400, "/disconnect"))
         self.assertIn("nincs papír", body["error"])
+
+    def test_stock(self):
+        global tag
+        a, b = "/api/stock/" + "a" * 32, "/api/stock/" + "b" * 32
+        kind = JOB["roll"]
+        self.call("PUT", a, {"type": kind, "total": 60, "left": 60})
+        self.call("PUT", b, {"type": kind, "total": 60, "left": 60})
+        self.assertEqual(self.call("PUT", a, {"left": 61})[0], 400)
+        # első RFID: a meglévő tekercshez kötődik, a névleges darabszámból számol
+        tag = {"tagPresent": True, "uuid": "u1", "barCode": "697", "allPaper": 72, "usedPaper": 3}
+        self.assertEqual(self.call("POST", "/api/stock/read", JOB)[1]["roll"]["left"], 57)
+        # kézi javítás után a különbséget vonja le
+        self.call("PUT", a, {"left": 50})
+        tag["usedPaper"] = 5
+        self.assertEqual(self.call("POST", "/api/print", {**JOB, "copies": 2, "design": "Kábel"})[1], {"roll": {
+            "type": kind, "total": 60, "left": 48, "uuid": "u1", "barcode": "697", "used": 5}, "warning": None})
+        # új RFID ismert vonalkóddal: a másik bontatlan tekercs, akkor is, ha más típus van kiválasztva
+        tag = {**tag, "uuid": "u2", "usedPaper": 1}
+        self.call("POST", "/api/print", {**JOB, "roll": "más"})
+        # RFID nélkül a nyomtatás sikeres, naplózódik, de figyelmeztet
+        tag = None
+        code, body = self.call("POST", "/api/print", JOB)
+        self.assertEqual((code, body["roll"]), (200, None))
+        self.assertIn("RFID", body["warning"])
+        stock = self.call("GET", "/api/stock")[1]
+        self.assertEqual(sorted(r["left"] for r in stock["rolls"].values()), [48, 59])
+        self.assertEqual([(e["design"], e["copies"], e["type"]) for e in stock["log"]], [("", 1, kind), ("", 1, kind), ("Kábel", 2, kind)])
+        self.assertEqual(self.call("GET", "/api/designs")[1], [])
+        self.assertEqual(len(self.call("DELETE", a)[1]["rolls"]), 1)
+
+    def test_homebox(self):
+        opts, item = json.loads(server.OPTIONS.read_text()), "1a26b3cb-a1c5-40bf-820a-4d73a1384391"
+        opts |= {"homebox_url": opts["ble_proxy_url"], "homebox_token": "t", "homebox_items": [{"roll": JOB["roll"], "item": f"http://x/item/{item}"}]}
+        server.OPTIONS.write_text(json.dumps(opts))
+        path = "/api/stock/" + "a" * 32
+        self.call("PUT", path, {"type": JOB["roll"], "total": 60, "left": 60})
+        self.call("PUT", path, {"left": 0})
+        self.call("PUT", "/api/stock/" + "b" * 32, {"type": "más", "total": 60, "left": 60})
+        self.assertEqual(patches, [(f"/api/v1/entities/{item}", "Bearer t", {"id": item, "quantity": n}) for n in (1, 0)])
+        server.OPTIONS.write_text(json.dumps({**opts, "homebox_url": "http://127.0.0.1:1"}))
+        code, body = self.call("PUT", path, {"left": 5})
+        self.assertEqual((code, body["rolls"]["a" * 32]["left"]), (200, 5))
+        self.assertIn("Homebox", body["warning"])
+
+    def test_roll_names_match_config(self):
+        here = Path(server.__file__).parent
+        names = re.findall(r'\{ name: "([^"]+)", type:', (here / "static/app.js").read_text())
+        self.assertIn(f"list({'|'.join(names)})", (here / "config.yaml").read_text())
 
 
 if __name__ == "__main__":
