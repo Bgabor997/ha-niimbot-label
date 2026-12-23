@@ -5,6 +5,7 @@ import os
 import re
 import threading
 import urllib.error
+import urllib.parse
 import urllib.request
 from functools import cache
 from datetime import datetime, timezone
@@ -14,6 +15,8 @@ from pathlib import Path
 STATIC = Path(__file__).parent / "static"
 OPTIONS = Path(os.environ.get("OPTIONS_FILE", "/data/options.json"))
 INGRESS = os.environ.get("ALLOWED_CLIENT", "172.30.32.2")  # csak a HA ingress érheti el, az intézi a bejelentkezést
+CORE = os.environ.get("CORE_URL", "http://supervisor/core/api")
+LOW = 20  # ennyi címke alatt jelez, hogy fogy
 MAX_BODY = 15 * 1024 * 1024
 DESIGN = re.compile(r"/api/designs/([0-9a-f]{32})")
 ROLL = re.compile(r"/api/stock/([0-9a-f]{32})")
@@ -108,21 +111,57 @@ def load_stock():
 
 def stock_view(warning=None):
     stock = load_stock()
-    return {"rolls": stock["rolls"], "log": stock["log"][:-101:-1], "warning": warning}
+    return {"rolls": stock["rolls"], "log": stock["log"][:-101:-1], "low": LOW,
+            "homebox": bool(options().get("homebox_url")), "warning": warning}
+
+
+def homebox(method, path, body=None):
+    opts = options()
+    return request("Homebox", opts.get("homebox_url") or "", method, "/api/v1" + path, body, timeout=10,
+                   headers={"Authorization": f"Bearer {opts.get('homebox_token') or ''}"})
+
+
+def search_homebox(query):
+    opts = options()
+    base = (opts.get("homebox_qr_url") or opts.get("homebox_url") or "").rstrip("/")
+    out = []
+    for location in ("true", "false"):  # a Homebox a helyeket csak külön kérve adja vissza
+        params = urllib.parse.urlencode({"q": query, "isLocation": location, "pageSize": 20})
+        for item in homebox("GET", f"/entities?{params}")["items"]:
+            asset = item.get("assetId") or ""
+            link = f"/a/{asset}" if asset else f"/{'location' if location == 'true' else 'item'}/{item['id']}"
+            out.append({"name": item["name"], "asset": asset, "place": (item.get("parent") or {}).get("name") or "", "link": base + link})
+    return out
+
+
+def left_of(stock, kind):
+    return sum(r["left"] for r in stock["rolls"].values() if r["type"] == kind)
+
+
+def notify_low(kind, left):
+    """HA értesítés a fogyó típusról. Hibaüzenetet ad vissza, nem dob."""
+    service = options().get("notify_service") or ""
+    if not service:
+        return None
+    try:
+        request("Home Assistant", CORE, "POST", "/services/" + service.replace(".", "/"),
+                {"title": t("Fogy a címketekercs"), "message": t("{type}: {left} címke maradt", type=t(kind), left=left)},
+                timeout=10, headers={"Authorization": f"Bearer {os.environ.get('SUPERVISOR_TOKEN', '')}"})
+    except UserError as e:
+        return str(e)
+    return None
 
 
 def sync_homebox(stock, types):
     """A megváltozott típusok Homebox tételének mennyisége = a nem üres tekercsek száma. Hibaüzenetet ad vissza, nem dob."""
-    opts = options()
     try:
-        for item in opts.get("homebox_items") or []:
+        for item in options().get("homebox_items") or []:
             if item["roll"] not in types:
                 continue
             if not (found := UUID.search(item["item"])):
                 raise UserError(t("Hibás Homebox tétel az addon beállításaiban: {roll}", roll=item["roll"]))
             count = sum(r["type"] == item["roll"] and r["left"] > 0 for r in stock["rolls"].values())
-            request("Homebox", opts.get("homebox_url") or "", "PATCH", f"/api/v1/entities/{found[0]}", {"id": found[0], "quantity": count},
-                    timeout=10, headers={"Authorization": f"Bearer {opts.get('homebox_token') or ''}"})
+            homebox("PATCH", f"/entities/{found[0]}", {"id": found[0], "quantity": count})
     except UserError as e:
         return str(e)
     return None
@@ -187,6 +226,7 @@ def update_roll(stock, tag, kind, count):
 def record(tag, kind, count, entry=None):
     with stock_lock:
         stock = load_stock()
+        before = {r["type"]: left_of(stock, r["type"]) for r in stock["rolls"].values()}
         roll_id = update_roll(stock, tag, kind, count) if tag else None
         if entry:
             stock["log"].append({"time": datetime.now(timezone.utc).isoformat(timespec="seconds"), **entry,
@@ -195,7 +235,11 @@ def record(tag, kind, count, entry=None):
         if not tag:
             return None, None
         roll = stock["rolls"][roll_id]
-        return roll, sync_homebox(stock, {roll["type"]})
+        warnings = [sync_homebox(stock, {roll["type"]})]
+        left = left_of(stock, roll["type"])
+        if before.get(roll["type"], 0) >= LOW > left:  # csak a határ átlépésekor, ne minden nyomtatásnál
+            warnings.append(notify_low(roll["type"], left))
+        return roll, "; ".join(filter(None, warnings)) or None
 
 
 def connect(address):
@@ -289,7 +333,7 @@ class Handler(BaseHTTPRequestHandler):
             raise UserError(t("Hibás JSON")) from e
 
     def route(self):
-        path = self.path.split("?")[0]
+        path, _, query = self.path.partition("?")
         call = (self.command, path)
         if call == ("GET", "/api/designs"):
             return self.reply(list_designs())
@@ -299,6 +343,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(print_label(self.body()))
         if call == ("GET", "/api/stock"):
             return self.reply(stock_view())
+        if call == ("GET", "/api/homebox"):
+            return self.reply(search_homebox(urllib.parse.parse_qs(query).get("q", [""])[0]))
         if call == ("POST", "/api/stock/read"):
             return self.reply(read_roll(self.body()))
         if m := ROLL.fullmatch(path):

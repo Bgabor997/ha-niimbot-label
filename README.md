@@ -24,6 +24,12 @@ keeps counting from your value. Prints on rolls without RFID are logged, but you
 Homebox sync (optional): `homebox_url`, `homebox_token` and `homebox_items` (roll type → Homebox item). The item quantity is set to the
 number of non-empty rolls, so **add all your rolls first** and configure the sync afterwards.
 
+With `homebox_url` and `homebox_token` set, the sidebar also has a Homebox search: pick an item or location to get a new label with its name,
+asset ID and a QR code linking to it. Set `homebox_qr_url` if phones reach Homebox at a different address.
+
+When fewer than 20 labels of a type are left, the add-on sends a notification through `notify_service` (default: a persistent notification
+in HA; e.g. `notify.mobile_app_phone` for a phone, empty to disable).
+
 ## Languages
 
 English, German, French, Spanish and Hungarian. The designer follows the language of your Home Assistant profile (English for any other

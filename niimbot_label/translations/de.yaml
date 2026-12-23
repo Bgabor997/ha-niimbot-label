@@ -13,3 +13,9 @@ configuration:
   homebox_items:
     name: "Homebox-Artikel"
     description: "Adresse oder ID des Homebox-Artikels je Rollentyp (item). Die Artikelmenge wird auf die Anzahl der nicht leeren Rollen gesetzt. Erfasse deshalb zuerst alle Rollen in der Ansicht „Bestand“."
+  homebox_qr_url:
+    name: "Adresse in QR-Codes"
+    description: "Homebox-Adresse, die auch das Handy erreicht, z. B. https://homebox.example.com. Leer: Homebox-Adresse."
+  notify_service:
+    name: "Benachrichtigung bei niedrigem Bestand"
+    description: "HA-Benachrichtigungsdienst, z. B. notify.mobile_app_handy. Meldet, wenn von einem Typ weniger als 20 Etiketten übrig sind. Leer: aus."

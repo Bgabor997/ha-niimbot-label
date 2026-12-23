@@ -52,7 +52,6 @@ for (const f of FONTS)
 // A fabric a betöltés előtt mért betűszélességet megjegyzi, ezért rajzolás előtt mindig be kell tölteni.
 const loadFont = (o) => document.fonts.load(`${o.fontStyle} ${o.fontWeight} 20px "${o.fontFamily}"`);
 
-const LOW = 20; // ennyi címke alatt jelez, hogy fogy
 const EXTRA = ["qr"]; // saját mező a mentett objektumokon
 
 fabric.FabricObject.ownDefaults.originX = "left";
@@ -60,7 +59,7 @@ fabric.FabricObject.ownDefaults.originY = "top";
 fabric.FabricObject.ownDefaults.touchCornerSize = 30;
 qrcode.stringToBytes = qrcode.stringToBytesFuncs["UTF-8"];
 
-let stock = { rolls: {}, log: [] };
+let stock = { rolls: {}, log: [], low: 0 };
 let canvas, id, clip, statusTimer, zoomStep = 0, dirty = false, loading = false, size = { w: 0, h: 0 };
 
 const roll = () => ROLLS[$("roll").value];
@@ -281,6 +280,55 @@ async function show(doc, docId) {
 const newId = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
 const blank = () => show({ name: "", canvas: { objects: [] }, roll: ROLLS[$("roll").value || 0].name }, newId());
 
+// A legnagyobb betűméret, amivel a szöveg szóhatáron tördelve elfér; a legkisebbnél akkor is visszaadja, ha kilóg.
+function fitText(text, width, height) {
+  const ctx = document.createElement("canvas").getContext("2d");
+  for (let fontSize = 48; ; fontSize -= 2) {
+    ctx.font = `${fontSize}px Label`;
+    const lines = text.split("\n").map((line) => line.split(" ").reduce((all, word) => {
+      const longer = `${all.at(-1)} ${word}`.trim();
+      return ctx.measureText(longer).width <= width ? [...all.slice(0, -1), longer] : [...all, word];
+    }, [""]).filter(Boolean).join("\n"));
+    const o = new fabric.IText(lines.join("\n"), { fontFamily: "Label", fontSize, fill: "#000" });
+    if (fontSize <= 14 || (o.width <= width && o.height <= height)) return o;
+  }
+}
+
+// Fekvő címkén a QR mellé, állón alá kerül a név és az azonosító; kábelcímkén mindkét zászlófélre.
+async function homeboxLabel(item) {
+  await blank();
+  $("name").value = item.name;
+  const width = zone(0)[1], wide = width > size.h, side = wide ? size.h : Math.min(width, size.h * 0.6);
+  for (const start of flagRoll() ? [0, width] : [0]) {
+    const q = qrPath(item.link);
+    q.scale(Math.max(1, Math.floor((side - 16) / q.width)));
+    const qr = Math.round(q.getScaledWidth()), x = wide ? qr + 20 : 8, y = wide ? 8 : qr + 20;
+    q.set({ left: start + (wide ? 8 : Math.round((width - qr) / 2)), top: wide ? Math.round((size.h - qr) / 2) : 8 });
+    const text = fitText(`${item.name}\n${item.asset}`.trim(), width - x - 8, size.h - y - 8);
+    text.set({ left: start + x, top: wide ? Math.max(0, Math.round((size.h - text.height) / 2)) : y });
+    canvas.add(q, text);
+  }
+  canvas.requestRenderAll();
+}
+
+async function searchHomebox() {
+  const query = $("homeboxQuery").value.trim();
+  const items = query ? await api("GET", "homebox?q=" + encodeURIComponent(query)) : [];
+  if (query !== $("homeboxQuery").value.trim()) return; // közben tovább gépelt
+  $("homeboxItems").replaceChildren(...items.map((item) => {
+    const li = document.createElement("li"), open = document.createElement("button"), place = document.createElement("small");
+    open.className = "open";
+    place.textContent = [item.asset, item.place].filter(Boolean).join(" · ");
+    open.append(item.name, place);
+    open.onclick = async () => {
+      try { if (mayLeave()) { await homeboxLabel(item); toggleMenu(false); } } catch (e) { status(e.message, true); }
+    };
+    li.append(open);
+    return li;
+  }));
+  if (query && !items.length) status(t("Nincs találat a Homeboxban"));
+}
+
 async function listDesigns() {
   const items = (await api("GET", "designs")).map((d) => {
     const li = document.createElement("li"), open = document.createElement("button"), del = document.createElement("button");
@@ -312,13 +360,13 @@ function showPrinters() {
 
 const summary = (type) => {
   const rolls = Object.values(stock.rolls).filter((r) => r.type === type && r.left > 0), left = rolls.reduce((n, r) => n + r.left, 0);
-  return { left, text: t(left < LOW ? "{left} címke, {rolls} tekercs – fogy!" : "{left} címke, {rolls} tekercs", { left, rolls: rolls.length }) };
+  return { left, text: t(left < stock.low ? "{left} címke, {rolls} tekercs – fogy!" : "{left} címke, {rolls} tekercs", { left, rolls: rolls.length }) };
 };
 
 function showStockInfo() {
   const known = Object.values(stock.rolls).some((r) => r.type === roll().name), { left, text } = summary(roll().name);
   $("stockInfo").textContent = known ? t("Készleten: {text}", { text }) : t("Ebből a típusból még nincs tekercs a készletben.");
-  $("stockInfo").classList.toggle("danger", known && left < LOW);
+  $("stockInfo").classList.toggle("danger", known && left < stock.low);
 }
 
 const cell = (...content) => { const td = document.createElement("td"); td.append(...content); return td; };
@@ -337,7 +385,7 @@ function showStock() {
   $("totals").replaceChildren(...[...new Set(rolls.map(([, r]) => r.type))].map((type) => {
     const li = document.createElement("li"), { left, text } = summary(type);
     li.textContent = `${t(type)}: ${text}`;
-    li.classList.toggle("danger", left < LOW);
+    li.classList.toggle("danger", left < stock.low);
     return li;
   }));
   $("rolls").replaceChildren(...rolls.map(([rollId, r]) => {
@@ -360,6 +408,7 @@ function showStock() {
 
 async function loadStock() {
   stock = await api("GET", "stock");
+  $("homebox").hidden = !stock.homebox;
   showStock();
 }
 
@@ -422,6 +471,11 @@ async function init() {
   };
 
   on("new", async () => { if (mayLeave()) { await blank(); toggleMenu(false); } });
+  let typing;
+  $("homeboxQuery").oninput = () => {
+    clearTimeout(typing);
+    typing = setTimeout(() => searchHomebox().catch((e) => status(e.message, true)), 400);
+  };
   $("menu").onclick = () => toggleMenu();
   $("zoomIn").onclick = () => { zoomStep = Math.min(5, zoomStep + 1); fit(); };
   $("zoomOut").onclick = () => { zoomStep = Math.max(0, zoomStep - 1); fit(); };

@@ -13,3 +13,9 @@ configuration:
   homebox_items:
     name: Homebox tételek
     description: "Tekercstípusonként a Homebox tétel címe vagy azonosítója (item). A tétel mennyisége a nem üres tekercsek száma lesz, ezért előbb vedd fel az összes tekercset a Készlet nézetben."
+  homebox_qr_url:
+    name: "Cím a QR-kódokban"
+    description: "A Homebox telefonról is elérhető címe, pl. https://homebox.example.com. Üresen a Homebox címe."
+  notify_service:
+    name: "Értesítés, ha fogy"
+    description: "A HA értesítési szolgáltatása, pl. notify.mobile_app_telefon. Akkor szól, ha egy típusból 20 címkénél kevesebb marad. Üresen nem értesít."

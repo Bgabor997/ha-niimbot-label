@@ -108,5 +108,9 @@
  "Hibás JSON": "Ungültiges JSON",
  "Nincs ilyen oldal": "Seite nicht gefunden",
  "Csak a Home Assistantból érhető el": "Nur über Home Assistant erreichbar",
- "Tárhely hiba: {error}": "Speicherfehler: {error}"
+ "Tárhely hiba: {error}": "Speicherfehler: {error}",
+ "Címke Homebox tételből…": "Etikett aus Homebox-Artikel…",
+ "Homebox tétel keresése": "Homebox-Artikel suchen",
+ "Nincs találat a Homeboxban": "Keine Treffer in Homebox",
+ "Fogy a címketekercs": "Etikettenrolle geht zur Neige"
 }

@@ -108,5 +108,9 @@
  "Hibás JSON": "Invalid JSON",
  "Nincs ilyen oldal": "Page not found",
  "Csak a Home Assistantból érhető el": "Only accessible from Home Assistant",
- "Tárhely hiba: {error}": "Storage error: {error}"
+ "Tárhely hiba: {error}": "Storage error: {error}",
+ "Címke Homebox tételből…": "Label from Homebox item…",
+ "Homebox tétel keresése": "Search Homebox items",
+ "Nincs találat a Homeboxban": "No results in Homebox",
+ "Fogy a címketekercs": "Label roll running low"
 }

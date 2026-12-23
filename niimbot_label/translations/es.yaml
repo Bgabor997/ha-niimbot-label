@@ -13,3 +13,9 @@ configuration:
   homebox_items:
     name: "Artículos de Homebox"
     description: "Dirección o ID del artículo de Homebox para cada tipo de rollo (item). La cantidad del artículo será el número de rollos no vacíos, así que añade primero todos los rollos en la vista Existencias."
+  homebox_qr_url:
+    name: "Dirección en los códigos QR"
+    description: "Dirección de Homebox accesible desde el teléfono, p. ej., https://homebox.example.com. Si está vacía, se usa la dirección de Homebox."
+  notify_service:
+    name: "Aviso de pocas existencias"
+    description: "Servicio de notificación de HA, p. ej., notify.mobile_app_telefono. Avisa cuando quedan menos de 20 etiquetas de un tipo. Déjalo vacío para desactivarlo."

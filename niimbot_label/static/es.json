@@ -108,5 +108,9 @@
  "Hibás JSON": "JSON no válido",
  "Nincs ilyen oldal": "Página no encontrada",
  "Csak a Home Assistantból érhető el": "Solo accesible desde Home Assistant",
- "Tárhely hiba: {error}": "Error de almacenamiento: {error}"
+ "Tárhely hiba: {error}": "Error de almacenamiento: {error}",
+ "Címke Homebox tételből…": "Etiqueta desde Homebox…",
+ "Homebox tétel keresése": "Buscar artículos de Homebox",
+ "Nincs találat a Homeboxban": "Sin resultados en Homebox",
+ "Fogy a címketekercs": "Quedan pocas etiquetas en el rollo"
 }

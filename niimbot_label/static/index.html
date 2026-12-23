@@ -37,7 +37,11 @@
 
 <aside id="side">
   <button id="new" class="wide"><svg><use href="#i-plus"/></svg> Új címke</button>
-  <ul id="designs"></ul>
+  <div id="homebox" hidden>
+    <input id="homeboxQuery" type="search" class="wide" placeholder="Címke Homebox tételből…" aria-label="Homebox tétel keresése">
+    <ul id="homeboxItems" class="list"></ul>
+  </div>
+  <ul id="designs" class="list"></ul>
 </aside>
 
 <main id="editor">

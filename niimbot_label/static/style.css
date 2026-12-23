@@ -27,11 +27,15 @@ svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; s
 .icon { width: 44px; padding: 0; flex: none; }
 .wide { width: 100%; }
 
-#designs { list-style: none; margin: 12px 0 0; padding: 0; }
-#designs li { display: flex; gap: 4px; }
-#designs button { border-color: transparent; background: transparent; }
-#designs .open { flex: 1; min-width: 0; justify-content: start; text-align: left; overflow-wrap: anywhere; }
-#designs [aria-current] { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); font-weight: 600; }
+.list { list-style: none; margin: 12px 0 0; padding: 0; }
+.list li { display: flex; gap: 4px; }
+.list button { border-color: transparent; background: transparent; }
+.list .open { flex: 1; min-width: 0; justify-content: start; text-align: left; overflow-wrap: anywhere; }
+#homebox { margin-top: 12px; }
+#homeboxItems { max-height: 40dvh; overflow: auto; margin: 0; }
+#homeboxItems .open { flex-direction: column; align-items: start; gap: 0; }
+small { color: var(--muted); }
+.list [aria-current] { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); font-weight: 600; }
 
 .stage { position: relative; }
 #stage { overflow: auto; display: flex; padding: 24px 16px 60px; border: 1px solid var(--line); border-radius: 14px; background: light-dark(#e6eaf0, #0b0d10); }

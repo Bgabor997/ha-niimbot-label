@@ -13,3 +13,9 @@ configuration:
   homebox_items:
     name: "Articles Homebox"
     description: "Adresse ou identifiant de l’article Homebox pour chaque type de rouleau (item). La quantité de l’article sera le nombre de rouleaux non vides : ajoutez donc d’abord tous vos rouleaux dans la vue Stock."
+  homebox_qr_url:
+    name: "Adresse dans les QR codes"
+    description: "Adresse de Homebox accessible depuis le téléphone, p. ex. https://homebox.example.com. Si vide, l’adresse de Homebox est utilisée."
+  notify_service:
+    name: "Notification de stock faible"
+    description: "Service de notification HA, p. ex. notify.mobile_app_telephone. Envoyée quand il reste moins de 20 étiquettes d’un type. Laisser vide pour désactiver."

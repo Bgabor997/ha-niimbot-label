@@ -17,11 +17,12 @@ calls = []
 fail_print = False
 tag = None
 patches = []
+posts = []
 
 
 class FakeProxy(BaseHTTPRequestHandler):
     def do_POST(self):
-        self.rfile.read(int(self.headers["Content-Length"]))
+        posts.append((self.path, json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
         self.answer()
 
     def answer(self):
@@ -32,6 +33,13 @@ class FakeProxy(BaseHTTPRequestHandler):
         self.wfile.write(json.dumps({"error": "nincs papír"} if bad else {"connected": True, "devices": []}).encode())
 
     def do_GET(self):
+        if self.path.startswith("/api/v1/entities?"):  # Homebox
+            calls.append(self.path)
+            place = "isLocation=true" in self.path
+            item = {"id": "i1", "name": "Doboz", "assetId": ""} if place else {"id": "i2", "name": "Lámpa", "assetId": "000-001", "parent": {"name": "Doboz"}}
+            self.send_response(200)
+            self.end_headers()
+            return self.wfile.write(json.dumps({"items": [item]}).encode())
         if self.path != "/rfid":
             return self.answer()
         calls.append(self.path)
@@ -61,6 +69,7 @@ class Test(unittest.TestCase):
         fail_print, tag = False, None
         calls.clear()
         patches.clear()
+        posts.clear()
         self.dir = Path(tempfile.mkdtemp())
         server.OPTIONS = self.dir / "options.json"
         server.OPTIONS.write_text(json.dumps({"storage_path": str(self.dir / "d"), "ble_proxy_url": start(FakeProxy)}))
@@ -147,10 +156,32 @@ class Test(unittest.TestCase):
         self.assertEqual((code, body["rolls"]["a" * 32]["left"]), (200, 5))
         self.assertIn("Homebox", body["warning"])
 
+    def test_homebox_search(self):
+        opts = json.loads(server.OPTIONS.read_text())
+        self.assertEqual(self.call("GET", "/api/homebox?q=x")[0], 400)
+        server.OPTIONS.write_text(json.dumps({**opts, "homebox_url": opts["ble_proxy_url"], "homebox_qr_url": "https://h.example/"}))
+        self.assertEqual(self.call("GET", "/api/homebox?q=l%C3%A1mpa%26x")[1], [
+            {"name": "Doboz", "asset": "", "place": "", "link": "https://h.example/location/i1"},
+            {"name": "Lámpa", "asset": "000-001", "place": "Doboz", "link": "https://h.example/a/000-001"}])
+        self.assertIn("q=l%C3%A1mpa%26x&", calls[-1])
+
+    def test_low_notification(self):
+        global tag
+        opts = json.loads(server.OPTIONS.read_text())
+        server.CORE = opts["ble_proxy_url"]
+        server.OPTIONS.write_text(json.dumps({**opts, "notify_service": "notify.telefon"}))
+        sent = lambda: [body for path, body in posts if path == "/services/notify/telefon"]
+        self.call("PUT", "/api/stock/" + "a" * 32, {"type": JOB["roll"], "total": 60, "left": 60})
+        for used, count in ((40, 0), (41, 1), (42, 1)):  # 20, 19, 18 marad: csak a határ átlépésekor szól
+            tag = {"tagPresent": True, "uuid": "u1", "barCode": "", "usedPaper": used}
+            self.assertIsNone(self.call("POST", "/api/print", JOB)[1]["warning"])
+            self.assertEqual(len(sent()), count)
+        self.assertEqual(sent()[0]["message"], f"{JOB['roll']}: 19 címke maradt")
+
     def test_translations(self):
         here = Path(server.__file__).parent
         js, py, html = ((here / f).read_text() for f in ("static/app.js", "server.py", "static/index.html"))
-        used = set(re.findall(r'\bt\((?:left < LOW \? "[^"]+" : )?"([^"]+)"', js + py)) | set(re.findall(r'LOW \? "([^"]+)"', js))
+        used = set(re.findall(r'\bt\((?:left < stock.low \? "[^"]+" : )?"([^"]+)"', js + py)) | set(re.findall(r'stock.low \? "([^"]+)"', js))
         used |= set(re.findall(r'name: "([^"]+)"', js)) | set(re.findall(r'(?:aria-label|placeholder)="([^"]+)"', html))
         used |= {s.strip() for s in re.findall(r">([^<>]+)<", html) if s.strip()} - {"RFID"}
         for lang in ("en", "de", "fr", "es"):

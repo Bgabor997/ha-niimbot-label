@@ -108,5 +108,9 @@
  "Hibás JSON": "JSON non valide",
  "Nincs ilyen oldal": "Page introuvable",
  "Csak a Home Assistantból érhető el": "Accessible uniquement depuis Home Assistant",
- "Tárhely hiba: {error}": "Erreur de stockage : {error}"
+ "Tárhely hiba: {error}": "Erreur de stockage : {error}",
+ "Címke Homebox tételből…": "Étiquette depuis Homebox…",
+ "Homebox tétel keresése": "Rechercher un article Homebox",
+ "Nincs találat a Homeboxban": "Aucun résultat dans Homebox",
+ "Fogy a címketekercs": "Rouleau d’étiquettes bientôt épuisé"
 }

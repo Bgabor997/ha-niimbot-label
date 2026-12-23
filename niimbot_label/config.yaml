@@ -1,11 +1,12 @@
 name: "Niimbot Design&Print"
-version: "0.4.0"
+version: "0.5.0"
 slug: niimbot_label
 description: Design, store and print labels on a Niimbot B1 / D110 printer through a networked BLE proxy
 url: https://github.com/Bgabor997/ha-niimbot-label
 arch: [amd64, aarch64]
 init: true
 ingress: true
+homeassistant_api: true # értesítés a fogyó tekercsről
 panel_icon: mdi:label-outline
 panel_title: Niimbot Print
 panel_admin: false
@@ -19,12 +20,16 @@ options:
   ble_proxy_url: ""
   homebox_url: ""
   homebox_token: ""
+  homebox_qr_url: ""
   homebox_items: []
+  notify_service: notify.persistent_notification
 schema:
   storage_path: match(^/(data|share|media)(/[^/.][^/]*)*$)
   ble_proxy_url: str
   homebox_url: str
   homebox_token: password
+  homebox_qr_url: str
   homebox_items:
     - roll: list(B1 – 40×60|B1 – 40×20|D110 – 40×12|D110 – kábel 74+35×12,5)
       item: str
+  notify_service: match(^(notify\.[a-z0-9_]+)?$)

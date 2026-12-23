@@ -13,3 +13,9 @@ configuration:
   homebox_items:
     name: "Homebox items"
     description: "The address or ID of the Homebox item for each roll type (item). The item quantity will be set to the number of non-empty rolls, so add all your rolls in the Stock view first."
+  homebox_qr_url:
+    name: "Address in QR codes"
+    description: "Homebox address your phone can open, e.g. https://homebox.example.com. If empty, the Homebox address is used."
+  notify_service:
+    name: "Low stock notification"
+    description: "HA notify service, e.g. notify.mobile_app_phone. Sent when fewer than 20 labels of a type are left. Leave empty to disable."
