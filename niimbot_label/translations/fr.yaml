@@ -1,0 +1,15 @@
+configuration:
+  storage_path:
+    name: "Stockage"
+    description: "Dossier des modèles et du stock : /data/... (inclus dans la sauvegarde du module), /share/... ou /media/... (p. ex. un stockage réseau monté dans HA)."
+  ble_proxy_url:
+    name: "Adresse du proxy BLE"
+    description: "Adresse du serveur niimblue-node, p. ex. http://192.168.1.50:5000"
+  homebox_url:
+    name: "Adresse de Homebox"
+    description: "Facultatif, p. ex. http://192.168.1.60:7745"
+  homebox_token:
+    name: "Clé API Homebox"
+  homebox_items:
+    name: "Articles Homebox"
+    description: "Adresse ou identifiant de l’article Homebox pour chaque type de rouleau (item). La quantité de l’article sera le nombre de rouleaux non vides : ajoutez donc d’abord tous vos rouleaux dans la vue Stock."

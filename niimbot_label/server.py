@@ -6,6 +6,7 @@ import re
 import threading
 import urllib.error
 import urllib.request
+from functools import cache
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -23,6 +24,18 @@ stock_lock = threading.Lock()
 
 class UserError(Exception):
     pass
+
+
+request_lang = threading.local()  # a böngésző által kért nyelv
+
+
+@cache
+def translations(lang):
+    return json.loads((STATIC / f"{lang}.json").read_text(encoding="utf-8")) if lang in ("en", "de", "fr", "es") else {}
+
+
+def t(text, **args):
+    return translations(getattr(request_lang, "value", "hu")).get(text, text).format(**args)
 
 
 def options():
@@ -49,7 +62,7 @@ def list_designs():
 
 def save_design(design_id, body):
     if not isinstance(body, dict) or not str(body.get("name") or "").strip() or not isinstance(body.get("canvas"), dict):
-        raise UserError("Hiányzik a terv neve vagy tartalma")
+        raise UserError(t("Hiányzik a terv neve vagy tartalma"))
     write_json(storage() / f"{design_id}.json", body)
 
 
@@ -68,7 +81,7 @@ def proxy(method, path, body=None, timeout=60):
 
 def request(name, base, method, path, body=None, timeout=60, headers=None):
     if not base.startswith(("http://", "https://")):
-        raise UserError(f"Nincs megadva a {name} címe az addon beállításaiban")
+        raise UserError(t("Nincs megadva a {name} címe az addon beállításaiban", name=name))
     req = urllib.request.Request(base.rstrip("/") + path, method=method, data=None if body is None else json.dumps(body).encode(),
                                  headers={"Content-Type": "application/json", **(headers or {})})
     try:
@@ -79,9 +92,9 @@ def request(name, base, method, path, body=None, timeout=60, headers=None):
             msg = json.load(e)["error"]
         except (ValueError, KeyError, TypeError):
             msg = f"HTTP {e.code}"
-        raise UserError(f"{name} hiba: {msg}") from e
+        raise UserError(t("{name} hiba: {error}", name=name, error=msg)) from e
     except (OSError, ValueError) as e:
-        raise UserError(f"A {name} nem érhető el vagy nem válaszolt: {e}") from e
+        raise UserError(t("A {name} nem érhető el vagy nem válaszolt: {error}", name=name, error=e)) from e
 
 
 def load_stock():
@@ -90,7 +103,7 @@ def load_stock():
     except FileNotFoundError:
         return {"rolls": {}, "log": []}
     except ValueError as e:
-        raise UserError("Hibás készletfájl (stock.json)") from e
+        raise UserError(t("Hibás készletfájl (stock.json)")) from e
 
 
 def stock_view(warning=None):
@@ -106,7 +119,7 @@ def sync_homebox(stock, types):
             if item["roll"] not in types:
                 continue
             if not (found := UUID.search(item["item"])):
-                raise UserError(f"Hibás Homebox tétel az addon beállításaiban: {item['roll']}")
+                raise UserError(t("Hibás Homebox tétel az addon beállításaiban: {roll}", roll=item["roll"]))
             count = sum(r["type"] == item["roll"] and r["left"] > 0 for r in stock["rolls"].values())
             request("Homebox", opts.get("homebox_url") or "", "PATCH", f"/api/v1/entities/{found[0]}", {"id": found[0], "quantity": count},
                     timeout=10, headers={"Authorization": f"Bearer {opts.get('homebox_token') or ''}"})
@@ -121,14 +134,14 @@ def whole(value, low, high):
 
 def save_roll(roll_id, body):
     if not isinstance(body, dict):
-        raise UserError("Hibás tekercs")
+        raise UserError(t("Hibás tekercs"))
     with stock_lock:
         stock = load_stock()
         old = stock["rolls"].get(roll_id, {"uuid": "", "barcode": "", "used": 0})
         roll = {**old, **{k: body[k] for k in ("type", "total", "left") if k in body}}
         if not (isinstance(roll.get("type"), str) and 0 < len(roll["type"]) <= 80 and whole(roll.get("total"), 1, 10000)
                 and whole(roll.get("left"), 0, roll["total"])):
-            raise UserError("Hibás tekercs: a maradék nem lehet több az összesnél")
+            raise UserError(t("Hibás tekercs: a maradék nem lehet több az összesnél"))
         stock["rolls"][roll_id] = roll
         write_json(storage() / "stock.json", stock)
         return stock_view(sync_homebox(stock, {roll["type"], old.get("type")}))
@@ -147,7 +160,7 @@ def read_tag():
     info = proxy("GET", "/rfid")
     tag = info.get("labelRfidInfo") if isinstance(info, dict) else None
     if not (isinstance(tag, dict) and tag.get("tagPresent") and tag.get("uuid") and whole(tag.get("usedPaper"), 0, 65535)):
-        raise UserError("A nyomtató nem ismerte fel a tekercset (nincs RFID)")
+        raise UserError(t("A nyomtató nem ismerte fel a tekercset (nincs RFID)"))
     return tag
 
 
@@ -202,9 +215,9 @@ def roll_args(body):
     try:
         address, kind, count = str(body["address"]), str(body["roll"]), int(body["count"])
     except (KeyError, TypeError, ValueError) as e:
-        raise UserError("Hibás kérés") from e
+        raise UserError(t("Hibás kérés")) from e
     if not (address and 0 < len(kind) <= 80 and 1 <= count <= 10000):
-        raise UserError("Hibás kérés")
+        raise UserError(t("Hibás kérés"))
     return address, kind, count
 
 
@@ -226,9 +239,9 @@ def print_label(body):
         job = {"imageBase64": str(body["image"]), "quantity": int(body["copies"]), "density": int(body["density"]),
                "printDirection": body["direction"]}
     except (KeyError, TypeError, ValueError) as e:
-        raise UserError("Hibás nyomtatási kérés") from e
+        raise UserError(t("Hibás nyomtatási kérés")) from e
     if not (1 <= job["quantity"] <= 50 and 1 <= job["density"] <= 5 and job["printDirection"] in ("left", "top")):
-        raise UserError("Hibás nyomtatási kérés")
+        raise UserError(t("Hibás nyomtatási kérés"))
     with ble:
         connect(address)
         try:
@@ -238,7 +251,7 @@ def print_label(body):
             try:
                 tag = read_tag()
             except UserError as e:
-                warning = f"a készlet nem frissült: {e}"
+                warning = t("a készlet nem frissült: {error}", error=e)
         finally:
             disconnect()
     roll = None
@@ -246,7 +259,7 @@ def print_label(body):
         roll, sync_warning = record(tag, kind, count, {"design": str(body.get("design") or "")[:80], "copies": job["quantity"]})
         warning = warning or sync_warning
     except (UserError, OSError) as e:
-        warning = f"a készlet nem frissült: {e}"
+        warning = t("a készlet nem frissült: {error}", error=e)
     return {"roll": roll, "warning": warning}
 
 
@@ -269,11 +282,11 @@ class Handler(BaseHTTPRequestHandler):
         size = int(self.headers.get("Content-Length") or 0)
         if size > MAX_BODY:
             self.close_connection = True
-            raise UserError("Túl nagy terv (legfeljebb 15 MB)")
+            raise UserError(t("Túl nagy terv (legfeljebb 15 MB)"))
         try:
             return json.loads(self.rfile.read(size))
         except ValueError as e:
-            raise UserError("Hibás JSON") from e
+            raise UserError(t("Hibás JSON")) from e
 
     def route(self):
         path = self.path.split("?")[0]
@@ -306,18 +319,19 @@ class Handler(BaseHTTPRequestHandler):
         name = path.lstrip("/") or "index.html"
         if self.command == "GET" and name in os.listdir(STATIC):
             return self.reply((STATIC / name).read_bytes(), ctype=mimetypes.guess_type(name)[0] or "font/sfnt")
-        return self.reply({"error": "Nincs ilyen oldal"}, 404)
+        return self.reply({"error": t("Nincs ilyen oldal")}, 404)
 
     def handle_request_safely(self):
+        request_lang.value = (self.headers.get("Accept-Language") or "hu")[:2]
         if self.client_address[0] != INGRESS:
-            return self.reply({"error": "Csak a Home Assistantból érhető el"}, 403)
+            return self.reply({"error": t("Csak a Home Assistantból érhető el")}, 403)
         try:
             self.route()
         except UserError as e:
             self.reply({"error": str(e)}, 400)
         except OSError as e:
             print(f"{self.command} {self.path}: {e}")
-            self.reply({"error": f"Tárhely hiba: {e}"}, 500)
+            self.reply({"error": t("Tárhely hiba: {error}", error=e)}, 500)
 
     do_GET = do_POST = do_PUT = do_DELETE = handle_request_safely
 

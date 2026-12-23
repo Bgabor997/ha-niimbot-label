@@ -1,15 +1,15 @@
 configuration:
   storage_path:
-    name: Tárhely
-    description: "A tervek mappája: /data/... (az addon mentésével együtt mentődik), /share/... vagy /media/... (pl. HA-ban felcsatolt hálózati tárhely)."
+    name: "Storage"
+    description: "Folder for the designs and the stock: /data/... (included in the add-on backup), /share/... or /media/... (e.g. network storage mounted in HA)."
   ble_proxy_url:
-    name: BLE proxy címe
-    description: "A niimblue-node szerver címe, pl. http://192.168.1.50:5000"
+    name: "BLE proxy address"
+    description: "Address of the niimblue-node server, e.g. http://192.168.1.50:5000"
   homebox_url:
-    name: Homebox címe
-    description: "Nem kötelező, pl. http://192.168.1.60:7745"
+    name: "Homebox address"
+    description: "Optional, e.g. http://192.168.1.60:7745"
   homebox_token:
-    name: Homebox API-kulcs
+    name: "Homebox API key"
   homebox_items:
-    name: Homebox tételek
-    description: "Tekercstípusonként a Homebox tétel címe vagy azonosítója (item). A tétel mennyisége a nem üres tekercsek száma lesz, ezért előbb vedd fel az összes tekercset a Készlet nézetben."
+    name: "Homebox items"
+    description: "The address or ID of the Homebox item for each roll type (item). The item quantity will be set to the number of non-empty rolls, so add all your rolls in the Stock view first."

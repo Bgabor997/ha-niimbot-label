@@ -1,0 +1,15 @@
+configuration:
+  storage_path:
+    name: "Speicherort"
+    description: "Ordner für Entwürfe und Bestand: /data/... (wird mit dem Add-on gesichert), /share/... oder /media/... (z. B. in HA eingebundener Netzwerkspeicher)."
+  ble_proxy_url:
+    name: "Adresse des BLE-Proxys"
+    description: "Adresse des niimblue-node-Servers, z. B. http://192.168.1.50:5000"
+  homebox_url:
+    name: "Homebox-Adresse"
+    description: "Optional, z. B. http://192.168.1.60:7745"
+  homebox_token:
+    name: "Homebox-API-Schlüssel"
+  homebox_items:
+    name: "Homebox-Artikel"
+    description: "Adresse oder ID des Homebox-Artikels je Rollentyp (item). Die Artikelmenge wird auf die Anzahl der nicht leeren Rollen gesetzt. Erfasse deshalb zuerst alle Rollen in der Ansicht „Bestand“."

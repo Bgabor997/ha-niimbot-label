@@ -147,6 +147,22 @@ class Test(unittest.TestCase):
         self.assertEqual((code, body["rolls"]["a" * 32]["left"]), (200, 5))
         self.assertIn("Homebox", body["warning"])
 
+    def test_translations(self):
+        here = Path(server.__file__).parent
+        js, py, html = ((here / f).read_text() for f in ("static/app.js", "server.py", "static/index.html"))
+        used = set(re.findall(r'\bt\((?:left < LOW \? "[^"]+" : )?"([^"]+)"', js + py)) | set(re.findall(r'LOW \? "([^"]+)"', js))
+        used |= set(re.findall(r'name: "([^"]+)"', js)) | set(re.findall(r'(?:aria-label|placeholder)="([^"]+)"', html))
+        used |= {s.strip() for s in re.findall(r">([^<>]+)<", html) if s.strip()} - {"RFID"}
+        for lang in ("en", "de", "fr", "es"):
+            texts = json.loads((here / f"static/{lang}.json").read_text())
+            self.assertEqual(set(texts), used, lang)
+            for key, value in texts.items():
+                self.assertEqual(sorted(re.findall(r"{\w+}", key)), sorted(re.findall(r"{\w+}", value)), (lang, key))
+        req = urllib.request.Request(self.url + "/api/nincs", headers={"Accept-Language": "de-DE,en"})
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(req)
+        self.assertEqual(json.load(e.exception)["error"], "Seite nicht gefunden")
+
     def test_roll_names_match_config(self):
         here = Path(server.__file__).parent
         names = re.findall(r'\{ name: "([^"]+)", type:', (here / "static/app.js").read_text())

@@ -1,30 +1,36 @@
-# Niimbot címketervező – Home Assistant addon
+# Niimbot Design&Print – Home Assistant add-on
 
-Címkék tervezése a HA oldalsávjából, közös tárolással, nyomtatás Niimbot B1 / D110 nyomtatóra egy hálózati BLE proxyn át.
+Design labels from the HA sidebar, keep them in shared storage, and print them on a Niimbot B1 / D110 printer through a networked BLE proxy.
 
-    böngésző → HA ingress → addon → HTTP → BLE proxy (Raspberry Pi) → Bluetooth → nyomtató
+    browser → HA ingress → add-on → HTTP → BLE proxy (Raspberry Pi) → Bluetooth → printer
 
-## Telepítés
+## Installation
 
-1. **BLE proxy** egy Pi-n a nyomtatók közelében: másold oda a `ble-proxy` mappát, és futtasd rootként: `./install.sh <HA IP>`. Ez a
-   [niimblue-node](https://github.com/MultiMote/niimblue-node) szervert telepíti az 5000-es porton, csak a HA-nak elérhetően.
-2. **Addon**: HA → Addonok → Tárolók → ennek a repónak az URL-je, majd telepítés.
-3. **Beállítások**: `ble_proxy_url` (pl. `http://192.168.1.50:5000`) és `storage_path` (`/data/…`, `/share/…` vagy `/media/…`).
-   Tárhelyváltáskor a meglévő terveket és a készletet (`*.json`) kézzel kell átmásolni.
+1. **BLE proxy** on a Pi near the printers: copy the `ble-proxy` folder to it and run `./install.sh <HA IP>` as root. This installs the
+   [niimblue-node](https://github.com/MultiMote/niimblue-node) server on port 5000, reachable only from HA.
+2. **Add-on**: HA → Add-ons → Repositories → add the URL of this repository, then install.
+3. **Configuration**: `ble_proxy_url` (e.g. `http://192.168.1.50:5000`) and `storage_path` (`/data/…`, `/share/…` or `/media/…`).
+   When you change the storage path, copy the existing designs and stock (`*.json`) by hand.
 
-## Készlet
+If you have a D110_M, update its firmware before printing: several
+[bricked printers](https://github.com/MultiMote/niimbluelib/issues/1) were reported with old versions.
 
-A **Készlet** nézet a tekercseket és az utolsó 100 nyomtatást mutatja. Nyomtatás után (vagy a „Bent lévő tekercs beolvasása” gombbal) az
-addon a tekercs RFID-jéből olvassa ki az elhasznált darabszámot, és a névleges darabszámból levonja. A kézzel átírt maradék megmarad, onnan
-számol tovább. RFID nélküli tekercsnél a nyomtatás naplózódik, de a maradékot kézzel kell átírni.
+## Stock
 
-Homebox szinkron (nem kötelező): `homebox_url`, `homebox_token` és `homebox_items` (tekercstípus → Homebox tétel). A tétel mennyisége a nem
-üres tekercsek száma lesz, ezért **előbb vedd fel az összes tekercset**, és csak utána állítsd be.
+The **Stock** view shows your rolls and the last 100 prints. After each print (or with the "Read loaded roll" button) the add-on reads the
+number of used labels from the roll's RFID tag and subtracts it from the nominal label count. If you correct the number left by hand, it
+keeps counting from your value. Prints on rolls without RFID are logged, but you have to update the number left yourself.
 
-D110_M esetén nyomtatás előtt frissítsd a firmware-t: régi verzióval több
-[tönkrement nyomtatót](https://github.com/MultiMote/niimbluelib/issues/1) jelentettek.
+Homebox sync (optional): `homebox_url`, `homebox_token` and `homebox_items` (roll type → Homebox item). The item quantity is set to the
+number of non-empty rolls, so **add all your rolls first** and configure the sync afterwards.
 
-## Fejlesztés
+## Languages
+
+English, German, French, Spanish and Hungarian. The designer follows the language of your Home Assistant profile (English for any other
+language); reload the page after changing it. Translations are in `niimbot_label/static/<language>.json` (the keys are the Hungarian source
+texts), and those of the configuration page in `niimbot_label/translations/<language>.yaml`.
+
+## Development
 
 `cd niimbot_label && python3 -m unittest test_server`  
-`ble-proxy/resync.test.cjs`: `npm install @mmote/niimblue-node@1.4.1` után `node --test`
+`ble-proxy/resync.test.cjs`: run `npm install @mmote/niimblue-node@1.4.1`, then `node --test`

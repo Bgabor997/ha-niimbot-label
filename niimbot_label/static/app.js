@@ -1,4 +1,27 @@
 const $ = (id) => document.getElementById(id);
+
+// A forrásszöveg magyar, és egyben a <nyelv>.json fordítások kulcsa.
+let lang = "hu", dict = {};
+const t = (text, args = {}) => (dict[text] || text).replace(/\{(\w+)\}/g, (_, key) => args[key]);
+
+async function loadLanguage() {
+  let wanted = navigator.language;
+  try { if (parent !== window) wanted = parent.document.documentElement.lang || wanted; } catch { /* idegen oldalba ágyazva nem olvasható */ }
+  wanted = wanted.slice(0, 2).toLowerCase();
+  if (wanted === "hu") return;
+  lang = ["de", "fr", "es"].includes(wanted) ? wanted : "en";
+  dict = await (await fetch(`${lang}.json`)).json();
+  document.documentElement.lang = lang;
+  document.title = t(document.title);
+  const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) {
+    const text = texts.currentNode.data.trim();
+    if (dict[text]) texts.currentNode.data = texts.currentNode.data.replace(text, () => dict[text]);
+  }
+  for (const attr of ["aria-label", "placeholder"])
+    for (const el of document.querySelectorAll(`[${attr}]`)) el.setAttribute(attr, t(el.getAttribute(attr)));
+}
+
 const DOTS = 8; // 203 dpi = 8 pont/mm
 // A fej a B1-nél a címke szélessége, a D110-nél a magassága mentén áll.
 const PRINTERS = {
@@ -48,8 +71,10 @@ const status = (msg, error = false) => {
   if (!msg.endsWith("…")) statusTimer = setTimeout(() => { $("status").textContent = ""; }, error ? 8000 : 3000); // a folyamatjelző kint marad
 };
 
+const warn = (message, warning) => status(warning ? t("{message}, de: {warning}", { message, warning }) : message, !!warning);
+
 async function api(method, path, body) {
-  const r = await fetch("api/" + path, { method, body: body && JSON.stringify(body) });
+  const r = await fetch("api/" + path, { method, body: body && JSON.stringify(body), headers: { "Accept-Language": lang } });
   const data = await r.json().catch(() => ({ error: `HTTP ${r.status}` }));
   if (!r.ok) throw new Error(data.error);
   return data;
@@ -177,7 +202,7 @@ async function editText(props) {
   if (!(o instanceof fabric.IText)) return;
   try {
     await loadFont({ fontFamily: o.fontFamily, fontWeight: o.fontWeight, fontStyle: o.fontStyle, ...props });
-  } catch { return status("A betűtípus nem tölthető be", true); }
+  } catch { return status(t("A betűtípus nem tölthető be"), true); }
   o.set(props);
   o.setCoords();
   canvas.requestRenderAll();
@@ -231,7 +256,7 @@ function setupPan() {
   canvas.on("mouse:up", () => { from = null; });
 }
 
-const mayLeave = () => !dirty || confirm("A nem mentett módosítások elvesznek. Folytatod?");
+const mayLeave = () => !dirty || confirm(t("A nem mentett módosítások elvesznek. Folytatod?"));
 
 async function show(doc, docId) {
   toggleStock(false);
@@ -266,9 +291,9 @@ async function listDesigns() {
       try { if (mayLeave()) { await show(await api("GET", "designs/" + d.id), d.id); toggleMenu(false); } } catch (e) { status(e.message, true); }
     };
     del.textContent = "✕";
-    del.setAttribute("aria-label", `${d.name} törlése`);
+    del.setAttribute("aria-label", t("{name} törlése", d));
     del.onclick = async () => {
-      if (!confirm(`Törlöd: ${d.name}?`)) return;
+      if (!confirm(t("Törlöd: {name}?", d))) return;
       try { await api("DELETE", "designs/" + d.id); await listDesigns(); } catch (e) { status(e.message, true); }
     };
     li.append(open, del);
@@ -282,17 +307,17 @@ const known = () => JSON.parse(localStorage.getItem("niimbot-printers") || "[]")
 function showPrinters() {
   const fits = known().filter((p) => p.name.toUpperCase().startsWith(roll().type));
   $("printer").replaceChildren(...fits.map((p) => new Option(`${p.name} (${p.address})`, p.address)));
-  if (!fits.length) $("printer").append(new Option(`Nincs ${roll().type}`, ""));
+  if (!fits.length) $("printer").append(new Option(t("Nincs {type}", roll()), ""));
 }
 
 const summary = (type) => {
   const rolls = Object.values(stock.rolls).filter((r) => r.type === type && r.left > 0), left = rolls.reduce((n, r) => n + r.left, 0);
-  return { left, text: `${left} címke, ${rolls.length} tekercs${left < LOW ? " – fogy!" : ""}` };
+  return { left, text: t(left < LOW ? "{left} címke, {rolls} tekercs – fogy!" : "{left} címke, {rolls} tekercs", { left, rolls: rolls.length }) };
 };
 
 function showStockInfo() {
   const known = Object.values(stock.rolls).some((r) => r.type === roll().name), { left, text } = summary(roll().name);
-  $("stockInfo").textContent = known ? `Készleten: ${text}` : "Ebből a típusból még nincs tekercs a készletben.";
+  $("stockInfo").textContent = known ? t("Készleten: {text}", { text }) : t("Ebből a típusból még nincs tekercs a készletben.");
   $("stockInfo").classList.toggle("danger", known && left < LOW);
 }
 
@@ -311,14 +336,14 @@ function showStock() {
   const rolls = Object.entries(stock.rolls).sort(([, a], [, b]) => a.type.localeCompare(b.type) || a.left - b.left);
   $("totals").replaceChildren(...[...new Set(rolls.map(([, r]) => r.type))].map((type) => {
     const li = document.createElement("li"), { left, text } = summary(type);
-    li.textContent = `${type}: ${text}`;
+    li.textContent = `${t(type)}: ${text}`;
     li.classList.toggle("danger", left < LOW);
     return li;
   }));
   $("rolls").replaceChildren(...rolls.map(([rollId, r]) => {
-    const type = document.createElement("select"), left = numberInput(r.left, r.total, "Maradék"), total = numberInput(r.total, 10000, "Összes"), del = document.createElement("button");
-    type.setAttribute("aria-label", "Típus");
-    type.append(...[...new Set([...ROLLS.map((t) => t.name), r.type])].map((t) => new Option(t, t)));
+    const type = document.createElement("select"), left = numberInput(r.left, r.total, t("Maradék")), total = numberInput(r.total, 10000, t("Összes")), del = document.createElement("button");
+    type.setAttribute("aria-label", t("Típus"));
+    type.append(...[...new Set([...ROLLS.map((known) => known.name), r.type])].map((name) => new Option(t(name), name)));
     type.value = r.type;
     const save = (key, value) => changeStock("PUT", rollId, { [key]: value });
     type.onchange = () => save("type", type.value);
@@ -326,11 +351,11 @@ function showStock() {
     total.onchange = () => save("total", total.valueAsNumber);
     del.textContent = "✕";
     del.className = "icon";
-    del.setAttribute("aria-label", "Tekercs törlése");
-    del.onclick = () => { if (confirm(`Törlöd ezt a tekercset: ${r.type}, ${r.left} db?`)) changeStock("DELETE", rollId); };
-    return row(cell(type), cell(left), cell(total), cell(r.uuid ? "azonosítva" : "még nem volt a nyomtatóban"), cell(del));
+    del.setAttribute("aria-label", t("Tekercs törlése"));
+    del.onclick = () => { if (confirm(t("Törlöd ezt a tekercset: {type}, {left} db?", { type: t(r.type), left: r.left }))) changeStock("DELETE", rollId); };
+    return row(cell(type), cell(left), cell(total), cell(r.uuid ? t("azonosítva") : t("még nem volt a nyomtatóban")), cell(del));
   }));
-  $("log").replaceChildren(...stock.log.map((l) => row(cell(new Date(l.time).toLocaleString("hu")), cell(l.design || "(névtelen)"), cell(`${l.copies} db`), cell(l.type))));
+  $("log").replaceChildren(...stock.log.map((l) => row(cell(new Date(l.time).toLocaleString(lang)), cell(l.design || t("(névtelen)")), cell(l.copies), cell(t(l.type)))));
 }
 
 async function loadStock() {
@@ -341,7 +366,7 @@ async function loadStock() {
 async function changeStock(method, rollId, body) {
   try {
     stock = await api(method, "stock/" + rollId, body);
-    status(stock.warning ? `Elmentve, de: ${stock.warning}` : "Elmentve", !!stock.warning);
+    warn(t("Elmentve"), stock.warning);
   } catch (e) { status(e.message, true); }
   showStock(); // hibánál a mentett értékek kerülnek vissza
 }
@@ -364,12 +389,13 @@ function png() {
 }
 
 async function init() {
+  await loadLanguage();
   await document.fonts.load("20px Label");
   canvas = new fabric.Canvas("canvas", { backgroundColor: "#fff" });
   canvas.wrapperEl.append($("shape"));
-  $("font").append(...FONTS.map((f) => new Option(f.name, f.family)));
-  $("roll").append(...ROLLS.map((r, i) => new Option(r.name, i)));
-  $("newType").append(...ROLLS.map((r) => new Option(r.name, r.name)));
+  $("font").append(...FONTS.map((f) => new Option(t(f.name), f.family)));
+  $("roll").append(...ROLLS.map((r, i) => new Option(t(r.name), i)));
+  $("newType").append(...ROLLS.map((r) => new Option(t(r.name), r.name)));
 
   for (const e of ["selection:created", "selection:updated", "selection:cleared", "text:changed"]) canvas.on(e, showProps);
   for (const e of ["object:added", "object:removed", "object:modified", "text:changed"]) canvas.on(e, () => { if (!loading) dirty = true; });
@@ -392,7 +418,7 @@ async function init() {
       q.set({ left: o.left, top: o.top, scaleX: o.scaleX, scaleY: o.scaleY });
       canvas.remove(o);
       add(q);
-    } catch (e) { status(`QR-kód hiba: ${e.message || e}`, true); }
+    } catch (e) { status(t("QR-kód hiba: {error}", { error: e.message || e }), true); }
   };
 
   on("new", async () => { if (mayLeave()) { await blank(); toggleMenu(false); } });
@@ -402,7 +428,7 @@ async function init() {
   let width = innerWidth; // csak szélességváltásra: a mobil billentyűzet a magasságot változtatja
   addEventListener("resize", () => { if (innerWidth !== width) { width = innerWidth; if (!$("editor").hidden) fit(); } });
   setupPan();
-  on("text", () => add(new fabric.IText("Szöveg", { left: 8, top: 8, fontFamily: "Label", fontSize: 32, fill: "#000" })));
+  on("text", () => add(new fabric.IText(t("Szöveg"), { left: 8, top: 8, fontFamily: "Label", fontSize: 32, fill: "#000" })));
   on("qr", () => {
     const q = qrPath("https://");
     q.scale(Math.max(1, Math.floor((Math.min(size.w, size.h) - 16) / q.width)));
@@ -423,7 +449,7 @@ async function init() {
         const img = await fabric.FabricImage.fromURL(reader.result);
         img.scale(Math.min(1, size.w / img.width, size.h / img.height));
         add(img);
-      } catch { status("A kép nem olvasható", true); }
+      } catch { status(t("A kép nem olvasható"), true); }
     };
     reader.readAsDataURL(file);
   };
@@ -449,23 +475,23 @@ async function init() {
   addEventListener("beforeunload", (e) => { if (dirty) e.preventDefault(); });
 
   on("save", async () => {
-    if (!$("name").value.trim()) return status("Adj nevet a címkének", true);
+    if (!$("name").value.trim()) return status(t("Adj nevet a címkének"), true);
     canvas.discardActiveObject(); // csoportos kijelölésben az objektumok koordinátái relatívak
     await api("PUT", "designs/" + id, {
       name: $("name").value.trim(), roll: roll().name, w: $("w").valueAsNumber, h: $("h").valueAsNumber, canvas: canvas.toObject(EXTRA),
     });
     dirty = false;
     await listDesigns();
-    status("Elmentve");
+    status(t("Elmentve"));
   });
   on("scan", async () => {
-    status("Keresés (kb. 6 mp)…");
+    status(t("Keresés (kb. 6 mp)…"));
     const { devices } = await api("POST", "scan");
     const found = devices.filter((d) => /^(B1|D110)/i.test(d.name || ""));
     const old = known().filter((k) => !found.some((f) => f.address === k.address));
     localStorage.setItem("niimbot-printers", JSON.stringify([...found, ...old]));
     showPrinters();
-    status(found.length ? `Talált nyomtatók: ${found.map((f) => f.name).join(", ")}` : "Nem találtam B1 vagy D110 nyomtatót. Be van kapcsolva?", !found.length);
+    status(found.length ? t("Talált nyomtatók: {names}", { names: found.map((f) => f.name).join(", ") }) : t("Nem találtam B1 vagy D110 nyomtatót. Be van kapcsolva?"), !found.length);
   });
   on("stockButton", async () => {
     toggleMenu(false);
@@ -477,22 +503,22 @@ async function init() {
     return changeStock("PUT", newId(), { type: $("newType").value, total: count, left: count });
   });
   on("readRoll", async () => {
-    if (!$("printer").value) return status("Előbb keress nyomtatót", true);
-    status("Tekercs beolvasása…");
+    if (!$("printer").value) return status(t("Előbb keress nyomtatót"), true);
+    status(t("Tekercs beolvasása…"));
     const r = await api("POST", "stock/read", rollArgs());
     await loadStock();
-    status(`${r.roll.type}: ${r.roll.left} címke maradt${r.warning ? `, de: ${r.warning}` : ""}`, !!r.warning);
+    warn(t("{type}: {left} címke maradt", { type: t(r.roll.type), left: r.roll.left }), r.warning);
   });
   on("print", async () => {
-    if (!$("printer").value) return status("Előbb keress nyomtatót", true);
+    if (!$("printer").value) return status(t("Előbb keress nyomtatót"), true);
     if (!$("copies").reportValidity() || !$("density").reportValidity()) return;
-    status("Nyomtatás…");
+    status(t("Nyomtatás…"));
     const r = await api("POST", "print", {
       ...rollArgs(), design: $("name").value.trim(), image: png(), copies: $("copies").valueAsNumber,
       density: $("density").valueAsNumber, direction: PRINTERS[roll().type].direction,
     });
     await loadStock().catch(() => {}); // a címke kész, a készletnézet hibája ne látsszon nyomtatási hibának
-    status(`Kinyomtatva${r.roll ? `, a tekercsen ${r.roll.left} címke maradt` : ""}${r.warning ? `, de: ${r.warning}` : ""}`, !!r.warning);
+    warn(r.roll ? t("Kinyomtatva, a tekercsen {left} címke maradt", { left: r.roll.left }) : t("Kinyomtatva"), r.warning);
   });
 
   await blank();

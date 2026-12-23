@@ -1,0 +1,15 @@
+configuration:
+  storage_path:
+    name: "Almacenamiento"
+    description: "Carpeta de los diseños y las existencias: /data/... (incluida en la copia de seguridad del complemento), /share/... o /media/... (p. ej., un almacenamiento de red montado en HA)."
+  ble_proxy_url:
+    name: "Dirección del proxy BLE"
+    description: "Dirección del servidor niimblue-node, p. ej., http://192.168.1.50:5000"
+  homebox_url:
+    name: "Dirección de Homebox"
+    description: "Opcional, p. ej., http://192.168.1.60:7745"
+  homebox_token:
+    name: "Clave API de Homebox"
+  homebox_items:
+    name: "Artículos de Homebox"
+    description: "Dirección o ID del artículo de Homebox para cada tipo de rollo (item). La cantidad del artículo será el número de rollos no vacíos, así que añade primero todos los rollos en la vista Existencias."
