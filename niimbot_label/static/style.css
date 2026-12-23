@@ -51,8 +51,12 @@ small { color: var(--muted); }
 #shape text { fill: var(--muted); stroke: none; text-anchor: middle; }
 .zoom { position: absolute; right: 10px; bottom: 8px; display: flex; gap: 6px; }
 
-.tools { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.tools { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
 .tools button { flex-direction: column; gap: 4px; padding: 8px 2px; font-size: .82rem; }
+#icon[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+#iconList { display: grid; grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); gap: 6px; max-height: 40dvh; overflow: auto; }
+#iconList button { height: 52px; padding: 0; content-visibility: auto; }
+#iconList svg { width: 34px; height: 34px; fill: currentColor; fill-rule: evenodd; stroke: none; }
 .card { padding: 14px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; display: grid; gap: 12px; }
 h2 { margin: 0; font-size: .95rem; }
 label { display: grid; gap: 4px; font-size: .85rem; color: var(--muted); }

@@ -209,7 +209,10 @@ class Test(unittest.TestCase):
     def test_template_icons(self):
         here = Path(server.__file__).parent / "static"
         used = set(re.findall(r'icon2?: "([^"]+)"', (here / "templates.js").read_text()))
-        self.assertEqual(set(json.loads((here / "icons.json").read_text())), used)
+        icons = set(json.loads((here / "icons.json").read_text()))
+        self.assertLessEqual(used, icons)
+        for lang in ("hu", "en", "de", "fr", "es"):
+            self.assertEqual(set(json.loads((here / f"icon-words-{lang}.json").read_text())), icons, lang)
 
     def test_roll_names_match_config(self):
         here = Path(server.__file__).parent

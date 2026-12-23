@@ -342,8 +342,9 @@ function fitText(text, width, height, { max = 48, ...style } = {}) {
 }
 
 let icons;
+const loadIcons = async () => { icons ||= await (await fetch("icons.json")).json(); };
 function iconPath(name, x, y, w, h, fill) {
-  const o = new fabric.Path(icons[name], { fill });
+  const o = new fabric.Path(icons[name], { fill, fillRule: "evenodd" });
   o.scale(Math.min(w / o.width, h / o.height));
   o.set({ left: Math.round(x + (w - o.getScaledWidth()) / 2), top: Math.round(y + (h - o.getScaledHeight()) / 2) });
   return o;
@@ -395,7 +396,7 @@ async function useTemplate(item, group) {
 }
 
 async function showTemplates(only) {
-  icons ||= await (await fetch("icons.json")).json();
+  await loadIcons();
   await Promise.all(GROUPS.flatMap((g) => [g, ...g.items]).filter((x) => x.font).map((x) => loadFont({ fontStyle: "normal", fontWeight: TEMPLATE_WEIGHT(x.font), fontFamily: x.font })));
   await loadFont({ fontStyle: "normal", fontWeight: "normal", fontFamily: "Barlow Condensed" });
   const chip = (text, group) => {
@@ -425,6 +426,36 @@ async function showTemplates(only) {
 }
 
 // Fekvő címkén a QR mellé, állón alá kerül a név és az azonosító; kábelcímkén mindkét zászlófélre.
+const searchable = (text) => text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, ""); // ékezet nélkül is találjon
+
+// Az összes ikon egyszer kerül a listába, a keresés csak elrejti a többit.
+async function fillIcons() {
+  const words = await (await fetch(`icon-words-${lang}.json`)).json();
+  await loadIcons();
+  $("iconList").replaceChildren(...Object.entries(words).map(([name, text]) => {
+    const b = document.createElement("button");
+    b.innerHTML = `<svg viewBox="0 0 32 32" aria-hidden="true"><path d="${icons[name]}"/></svg>`;
+    b.title = text.split(", ")[0];
+    b.setAttribute("aria-label", b.title);
+    b.words = " " + searchable(text);
+    b.onclick = () => {
+      const [from, to] = zone(0), side = Math.min(to - from, size.h) * 0.7;
+      add(iconPath(name, from + (to - from - side) / 2, (size.h - side) / 2, side, side, "#000"));
+    };
+    return b;
+  }));
+}
+
+function searchIcons() {
+  const wanted = searchable($("iconQuery").value).split(/\s+/).filter(Boolean);
+  let found = 0;
+  for (const b of $("iconList").children) {
+    b.hidden = !wanted.every((word) => b.words.includes(" " + word)); // szó elejére illeszkedik
+    found += !b.hidden;
+  }
+  if (!found) status(t("Nincs ilyen ikon"));
+}
+
 async function homeboxLabel(item) {
   await blank();
   $("name").value = item.name;
@@ -732,6 +763,12 @@ async function init() {
   on("rect", () => add(new fabric.Rect({ left: 4, top: 4, width: zone(0)[1] - 12, height: size.h - 12, fill: "", stroke: "#000", strokeWidth: 3, strokeUniform: true })));
   on("line", () => add(new fabric.Rect({ left: 8, top: Math.round(size.h / 2), width: zone(0)[1] - 16, height: 3, fill: "#000" })));
   on("image", () => $("file").click());
+  on("icon", async () => {
+    if (!$("iconList").children.length) await fillIcons();
+    $("icons").hidden = !$("icons").hidden;
+    $("icon").setAttribute("aria-pressed", !$("icons").hidden);
+  });
+  $("iconQuery").oninput = searchIcons;
   $("file").onchange = () => {
     const file = $("file").files[0];
     $("file").value = "";

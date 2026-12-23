@@ -19,6 +19,9 @@ The **Templates** view has ready-made labels (kitchen, pantry and freezer, holid
 size; every element can be edited afterwards. They are defined in `niimbot_label/static/templates.js`; icon and font licences are in
 [THIRD_PARTY.md](THIRD_PARTY.md).
 
+The **Icon** button opens a searchable set of about 1400 icons (search words in all five languages). `tools/build-icons.py` generates the icon
+files.
+
 Unsaved designs are kept as a draft in the browser and come back when you return to the page.
 
 ## Stock

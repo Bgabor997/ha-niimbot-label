@@ -1,6 +1,6 @@
 # Third-party assets
 
-**Template icons** (`niimbot_label/static/icons.json`): a subset of [Fluent Emoji High Contrast](https://github.com/microsoft/fluentui-emoji), MIT License:
+**Icons** (`niimbot_label/static/icons.json`): a subset of [Fluent Emoji High Contrast](https://github.com/microsoft/fluentui-emoji), MIT License:
 
 > Copyright (c) Microsoft Corporation.
 >
@@ -9,5 +9,7 @@
 > The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 >
 > THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+**Icon search words** (`niimbot_label/static/icon-words-*.json`): from [emojibase-data](https://github.com/milesj/emojibase), MIT License (same terms as above), Copyright (c) Miles Johnson.
 
 **Pacifico, Lobster, Caveat** fonts: SIL Open Font License 1.1, downloaded from [google/fonts](https://github.com/google/fonts) when the add-on is built.
