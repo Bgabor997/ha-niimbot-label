@@ -86,6 +86,7 @@
  "Talált nyomtatók: {names}": "Printers found: {names}",
  "Nem találtam B1 vagy D110 nyomtatót. Be van kapcsolva?": "No B1 or D110 printer found. Is it switched on?",
  "Előbb keress nyomtatót": "Search for a printer first",
+ "Ehhez a címketípushoz {type} nyomtató kell. Válassz másik típust, vagy keress újra.": "This label type needs a {type} printer. Choose another type or search again.",
  "Tekercs beolvasása…": "Reading roll…",
  "{type}: {left} címke maradt": "{type}: labels left: {left}",
  "Nyomtatás…": "Printing…",

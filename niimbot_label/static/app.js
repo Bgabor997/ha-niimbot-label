@@ -352,8 +352,10 @@ async function listDesigns() {
 
 // Nyomtatók: a legutóbb talált lista böngészőnként megmarad, hogy ne kelljen mindig keresni.
 const known = () => JSON.parse(localStorage.getItem("niimbot-printers") || "[]");
+const fitsRoll = (p) => p.name.toUpperCase().startsWith(roll().type);
+const printerHint = () => known().length ? t("Ehhez a címketípushoz {type} nyomtató kell. Válassz másik típust, vagy keress újra.", roll()) : t("Előbb keress nyomtatót");
 function showPrinters() {
-  const fits = known().filter((p) => p.name.toUpperCase().startsWith(roll().type));
+  const fits = known().filter(fitsRoll);
   $("printer").replaceChildren(...fits.map((p) => new Option(`${p.name} (${p.address})`, p.address)));
   if (!fits.length) $("printer").append(new Option(t("Nincs {type}", roll()), ""));
 }
@@ -545,7 +547,9 @@ async function init() {
     const old = known().filter((k) => !found.some((f) => f.address === k.address));
     localStorage.setItem("niimbot-printers", JSON.stringify([...found, ...old]));
     showPrinters();
-    status(found.length ? t("Talált nyomtatók: {names}", { names: found.map((f) => f.name).join(", ") }) : t("Nem találtam B1 vagy D110 nyomtatót. Be van kapcsolva?"), !found.length);
+    if (!found.length) return status(t("Nem találtam B1 vagy D110 nyomtatót. Be van kapcsolva?"), true);
+    const names = t("Talált nyomtatók: {names}", { names: found.map((f) => f.name).join(", ") }), fits = found.some(fitsRoll);
+    status(fits ? names : `${names}. ${printerHint()}`, !fits);
   });
   on("stockButton", async () => {
     toggleMenu(false);
@@ -557,14 +561,14 @@ async function init() {
     return changeStock("PUT", newId(), { type: $("newType").value, total: count, left: count });
   });
   on("readRoll", async () => {
-    if (!$("printer").value) return status(t("Előbb keress nyomtatót"), true);
+    if (!$("printer").value) return status(printerHint(), true);
     status(t("Tekercs beolvasása…"));
     const r = await api("POST", "stock/read", rollArgs());
     await loadStock();
     warn(t("{type}: {left} címke maradt", { type: t(r.roll.type), left: r.roll.left }), r.warning);
   });
   on("print", async () => {
-    if (!$("printer").value) return status(t("Előbb keress nyomtatót"), true);
+    if (!$("printer").value) return status(printerHint(), true);
     if (!$("copies").reportValidity() || !$("density").reportValidity()) return;
     status(t("Nyomtatás…"));
     const r = await api("POST", "print", {

@@ -86,6 +86,7 @@
  "Talált nyomtatók: {names}": "Impresoras encontradas: {names}",
  "Nem találtam B1 vagy D110 nyomtatót. Be van kapcsolva?": "No se encontró ninguna impresora B1 o D110. ¿Está encendida?",
  "Előbb keress nyomtatót": "Busca primero una impresora",
+ "Ehhez a címketípushoz {type} nyomtató kell. Válassz másik típust, vagy keress újra.": "Este tipo de etiqueta necesita una impresora {type}. Elige otro tipo o busca de nuevo.",
  "Tekercs beolvasása…": "Leyendo el rollo…",
  "{type}: {left} címke maradt": "{type}: etiquetas restantes: {left}",
  "Nyomtatás…": "Imprimiendo…",

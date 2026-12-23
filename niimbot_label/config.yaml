@@ -1,5 +1,5 @@
 name: "Niimbot Design&Print"
-version: "0.5.0"
+version: "0.5.1"
 slug: niimbot_label
 description: Design, store and print labels on a Niimbot B1 / D110 printer through a networked BLE proxy
 url: https://github.com/Bgabor997/ha-niimbot-label
