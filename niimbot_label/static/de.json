@@ -92,7 +92,7 @@
  "Nyomtatás…": "Druckt…",
  "Kinyomtatva": "Gedruckt",
  "Kinyomtatva, a tekercsen {left} címke maradt": "Gedruckt, Etiketten übrig auf der Rolle: {left}",
- "Nincs {type}": "Kein {type}",
+ "Nincs nyomtató": "Kein Drucker",
  "Hiányzik a terv neve vagy tartalma": "Name oder Inhalt des Entwurfs fehlt",
  "Nincs megadva a {name} címe az addon beállításaiban": "Die Adresse für {name} fehlt in der Add-on-Konfiguration",
  "{name} hiba: {error}": "{name}-Fehler: {error}",

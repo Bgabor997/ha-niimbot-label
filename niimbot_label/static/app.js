@@ -265,8 +265,10 @@ async function show(doc, docId) {
     await canvas.loadFromJSON(doc.canvas);
     id = docId;
     $("name").value = doc.name;
-    $("roll").value = Math.max(0, ROLLS.findIndex((r) => r.name === doc.roll));
-    pickRoll();
+    const r = ROLLS.find((known) => known.name === doc.roll) || ROLLS[0];
+    const printer = known().find((p) => fitsRoll(p, r));
+    if (printer && !fitsRoll(active(), r)) activate(printer.address);
+    setRoll(r);
     if (doc.w) { $("w").value = doc.w; $("h").value = doc.h; resize(); }
     canvas.backgroundColor = "#fff";
     canvas.requestRenderAll();
@@ -278,7 +280,7 @@ async function show(doc, docId) {
 
 // crypto.randomUUID http-n nem érhető el
 const newId = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
-const blank = () => show({ name: "", canvas: { objects: [] }, roll: ROLLS[$("roll").value || 0].name }, newId());
+const blank = () => show({ name: "", canvas: { objects: [] }, roll: ($("roll").value && ready() ? roll() : activeRoll()).name }, newId());
 
 // A legnagyobb betűméret, amivel a szöveg szóhatáron tördelve elfér; a legkisebbnél akkor is visszaadja, ha kilóg.
 function fitText(text, width, height) {
@@ -350,14 +352,48 @@ async function listDesigns() {
   $("designs").replaceChildren(...items);
 }
 
-// Nyomtatók: a legutóbb talált lista böngészőnként megmarad, hogy ne kelljen mindig keresni.
+// Nyomtatók: böngészőnként megmaradnak, hogy ne kelljen mindig keresni. Az első az aktív, a roll a hozzá utoljára használt típus.
 const known = () => JSON.parse(localStorage.getItem("niimbot-printers") || "[]");
-const fitsRoll = (p) => p.name.toUpperCase().startsWith(roll().type);
-const printerHint = () => known().length ? t("Ehhez a címketípushoz {type} nyomtató kell. Válassz másik típust, vagy keress újra.", roll()) : t("Előbb keress nyomtatót");
+const savePrinters = (list) => localStorage.setItem("niimbot-printers", JSON.stringify(list));
+const active = () => known()[0];
+const activate = (address) => savePrinters(known().sort((a, b) => (b.address === address) - (a.address === address)));
+const fitsRoll = (p, r = roll()) => p.name.toUpperCase().startsWith(r.type);
+const printerHint = () => active() ? t("Ehhez a címketípushoz {type} nyomtató kell. Válassz másik típust, vagy keress újra.", roll()) : t("Előbb keress nyomtatót");
+const ready = () => active() && fitsRoll(active());
+const activeRoll = () => {
+  const fits = ROLLS.filter((r) => !active() || fitsRoll(active(), r));
+  return fits.find((r) => r.name === active()?.roll) || fits[0];
+};
+
+function rememberRoll(name) {
+  const [first, ...rest] = known();
+  if (first && ROLLS.some((r) => r.name === name && fitsRoll(first, r))) savePrinters([{ ...first, roll: name }, ...rest]);
+}
+
 function showPrinters() {
-  const fits = known().filter(fitsRoll);
-  $("printer").replaceChildren(...fits.map((p) => new Option(`${p.name} (${p.address})`, p.address)));
-  if (!fits.length) $("printer").append(new Option(t("Nincs {type}", roll()), ""));
+  const list = known();
+  $("printer").replaceChildren(...list.map((p) => new Option(`${p.name} (${p.address})`, p.address)));
+  if (!list.length) $("printer").append(new Option(t("Nincs nyomtató"), ""));
+  showRolls(roll());
+}
+
+// Csak az aktív nyomtatóhoz illő típusok; a megnyitott terv idegen típusa is látszik, amíg mást nem választanak.
+function showRolls(current) {
+  $("roll").replaceChildren(...ROLLS.filter((r) => r === current || !active() || fitsRoll(active(), r)).map((r) => new Option(t(r.name), ROLLS.indexOf(r))));
+  $("roll").value = ROLLS.indexOf(current);
+}
+
+function setRoll(r) {
+  showRolls(r);
+  pickRoll();
+}
+
+// Az RFID alapján azonosított tekercs típusa lesz a kiválasztott.
+function useIdentified(name) {
+  rememberRoll(name);
+  if (roll().name === name || activeRoll().name !== name) return;
+  setRoll(activeRoll());
+  if (canvas.getObjects().length) dirty = true;
 }
 
 const summary = (type) => {
@@ -445,7 +481,6 @@ async function init() {
   canvas = new fabric.Canvas("canvas", { backgroundColor: "#fff" });
   canvas.wrapperEl.append($("shape"));
   $("font").append(...FONTS.map((f) => new Option(t(f.name), f.family)));
-  $("roll").append(...ROLLS.map((r, i) => new Option(t(r.name), i)));
   $("newType").append(...ROLLS.map((r) => new Option(t(r.name), r.name)));
 
   for (const e of ["selection:created", "selection:updated", "selection:cleared", "text:changed"]) canvas.on(e, showProps);
@@ -453,7 +488,13 @@ async function init() {
   canvas.on("object:added", ({ target }) => limitControls(target));
   canvas.on("object:modified", ({ target }) => { snapQr(target); showProps(); });
 
-  $("roll").onchange = () => { pickRoll(); dirty = true; };
+  $("roll").onchange = () => { rememberRoll(roll().name); pickRoll(); dirty = true; };
+  $("printer").onchange = () => {
+    activate($("printer").value);
+    if (ready()) return showPrinters();
+    setRoll(activeRoll());
+    if (canvas.getObjects().length) dirty = true;
+  };
   $("w").onchange = $("h").onchange = () => { resize(); dirty = true; };
   $("name").oninput = () => { dirty = true; };
   $("size").onchange = () => { if ($("size").valueAsNumber >= 8) editText({ fontSize: $("size").valueAsNumber, scaleX: 1, scaleY: 1 }); };
@@ -544,12 +585,14 @@ async function init() {
     status(t("Keresés (kb. 6 mp)…"));
     const { devices } = await api("POST", "scan");
     const found = devices.filter((d) => /^(B1|D110)/i.test(d.name || ""));
-    const old = known().filter((k) => !found.some((f) => f.address === k.address));
-    localStorage.setItem("niimbot-printers", JSON.stringify([...found, ...old]));
-    showPrinters();
+    const isFound = (p) => found.some((f) => f.address === p.address);
+    const all = [...known(), ...found.filter((f) => !known().some((k) => k.address === f.address))];
+    savePrinters([...all.filter(isFound), ...all.filter((p) => !isFound(p))]); // az aktív csak akkor változik, ha most nem látszik
+    if (active() && !ready() && !canvas.getObjects().length) setRoll(activeRoll());
+    else showPrinters();
     if (!found.length) return status(t("Nem találtam B1 vagy D110 nyomtatót. Be van kapcsolva?"), true);
-    const names = t("Talált nyomtatók: {names}", { names: found.map((f) => f.name).join(", ") }), fits = found.some(fitsRoll);
-    status(fits ? names : `${names}. ${printerHint()}`, !fits);
+    const names = t("Talált nyomtatók: {names}", { names: found.map((f) => f.name).join(", ") });
+    status(ready() ? names : `${names}. ${printerHint()}`, !ready());
   });
   on("stockButton", async () => {
     toggleMenu(false);
@@ -561,20 +604,22 @@ async function init() {
     return changeStock("PUT", newId(), { type: $("newType").value, total: count, left: count });
   });
   on("readRoll", async () => {
-    if (!$("printer").value) return status(printerHint(), true);
+    if (!ready()) return status(printerHint(), true);
     status(t("Tekercs beolvasása…"));
     const r = await api("POST", "stock/read", rollArgs());
+    useIdentified(r.roll.type);
     await loadStock();
     warn(t("{type}: {left} címke maradt", { type: t(r.roll.type), left: r.roll.left }), r.warning);
   });
   on("print", async () => {
-    if (!$("printer").value) return status(printerHint(), true);
+    if (!ready()) return status(printerHint(), true);
     if (!$("copies").reportValidity() || !$("density").reportValidity()) return;
     status(t("Nyomtatás…"));
     const r = await api("POST", "print", {
       ...rollArgs(), design: $("name").value.trim(), image: png(), copies: $("copies").valueAsNumber,
       density: $("density").valueAsNumber, direction: PRINTERS[roll().type].direction,
     });
+    if (r.roll) useIdentified(r.roll.type);
     await loadStock().catch(() => {}); // a címke kész, a készletnézet hibája ne látsszon nyomtatási hibának
     warn(r.roll ? t("Kinyomtatva, a tekercsen {left} címke maradt", { left: r.roll.left }) : t("Kinyomtatva"), r.warning);
   });

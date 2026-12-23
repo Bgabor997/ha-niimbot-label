@@ -92,7 +92,7 @@
  "Nyomtatás…": "Impression…",
  "Kinyomtatva": "Imprimé",
  "Kinyomtatva, a tekercsen {left} címke maradt": "Imprimé, étiquettes restantes sur le rouleau : {left}",
- "Nincs {type}": "Aucune {type}",
+ "Nincs nyomtató": "Aucune imprimante",
  "Hiányzik a terv neve vagy tartalma": "Le nom ou le contenu du modèle est manquant",
  "Nincs megadva a {name} címe az addon beállításaiban": "L’adresse de {name} n’est pas définie dans la configuration du module",
  "{name} hiba: {error}": "Erreur {name} : {error}",

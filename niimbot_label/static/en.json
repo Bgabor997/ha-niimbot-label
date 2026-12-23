@@ -92,7 +92,7 @@
  "Nyomtatás…": "Printing…",
  "Kinyomtatva": "Printed",
  "Kinyomtatva, a tekercsen {left} címke maradt": "Printed, labels left on the roll: {left}",
- "Nincs {type}": "No {type}",
+ "Nincs nyomtató": "No printer",
  "Hiányzik a terv neve vagy tartalma": "The design’s name or content is missing",
  "Nincs megadva a {name} címe az addon beállításaiban": "The {name} address is not set in the add-on configuration",
  "{name} hiba: {error}": "{name} error: {error}",

@@ -92,7 +92,7 @@
  "Nyomtatás…": "Imprimiendo…",
  "Kinyomtatva": "Impreso",
  "Kinyomtatva, a tekercsen {left} címke maradt": "Impreso, etiquetas restantes en el rollo: {left}",
- "Nincs {type}": "Ninguna {type}",
+ "Nincs nyomtató": "Ninguna impresora",
  "Hiányzik a terv neve vagy tartalma": "Falta el nombre o el contenido del diseño",
  "Nincs megadva a {name} címe az addon beállításaiban": "Falta la dirección de {name} en la configuración del complemento",
  "{name} hiba: {error}": "Error de {name}: {error}",
