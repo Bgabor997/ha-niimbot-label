@@ -15,6 +15,10 @@ Design labels from the HA sidebar, keep them in shared storage, and print them o
 If you have a D110_M, update its firmware before printing: several
 [bricked printers](https://github.com/MultiMote/niimbluelib/issues/1) were reported with old versions.
 
+The **Templates** view has ready-made labels (kitchen, pantry and freezer, holidays, home, school, warnings) that adapt to the selected label
+size; every element can be edited afterwards. They are defined in `niimbot_label/static/templates.js`; icon and font licences are in
+[THIRD_PARTY.md](THIRD_PARTY.md).
+
 Unsaved designs are kept as a draft in the browser and come back when you return to the page.
 
 ## Stock

@@ -37,6 +37,7 @@
 
 <aside id="side">
   <button id="new" class="wide"><svg><use href="#i-plus"/></svg> Új címke</button>
+  <button id="templatesButton" class="wide" aria-pressed="false"><svg><use href="#i-image"/></svg> Sablonok</button>
   <div id="homebox" hidden>
     <input id="homeboxQuery" type="search" class="wide" placeholder="Címke Homebox tételből…" aria-label="Homebox tétel keresése">
     <div id="batch" hidden>
@@ -143,9 +144,14 @@
     </table></div>
   </section>
 </main>
+<main id="templates" hidden>
+  <div id="groups"></div>
+  <div id="cards"></div>
+</main>
 <div id="status" role="status"></div>
 <script src="fabric.js"></script>
 <script src="qrcode.js"></script>
+<script src="templates.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

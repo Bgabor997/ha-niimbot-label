@@ -191,7 +191,8 @@ class Test(unittest.TestCase):
 
     def test_translations(self):
         here = Path(server.__file__).parent
-        js, py, html = ((here / f).read_text() for f in ("static/app.js", "server.py", "static/index.html"))
+        js, templates, py, html = ((here / f).read_text() for f in ("static/app.js", "static/templates.js", "server.py", "static/index.html"))
+        js += templates
         used = set(re.findall(r'\bt\((?:left < stock.low \? "[^"]+" : )?"([^"]+)"', js + py)) | set(re.findall(r'stock.low \? "([^"]+)"', js))
         used |= set(re.findall(r'name: "([^"]+)"', js)) | set(re.findall(r'(?:aria-label|placeholder)="([^"]+)"', html))
         used |= {s.strip() for s in re.findall(r">([^<>]+)<", html) if s.strip()} - {"RFID"}
@@ -204,6 +205,11 @@ class Test(unittest.TestCase):
         with self.assertRaises(urllib.error.HTTPError) as e:
             urllib.request.urlopen(req)
         self.assertEqual(json.load(e.exception)["error"], "Seite nicht gefunden")
+
+    def test_template_icons(self):
+        here = Path(server.__file__).parent / "static"
+        used = set(re.findall(r'icon2?: "([^"]+)"', (here / "templates.js").read_text()))
+        self.assertEqual(set(json.loads((here / "icons.json").read_text())), used)
 
     def test_roll_names_match_config(self):
         here = Path(server.__file__).parent

@@ -44,9 +44,14 @@ const FONTS = [
   { family: "Montserrat", name: "Modern (Montserrat)", file: "montserrat" },
   { family: "Liberation Serif", name: "Talpas (Times jellegű)", file: "serif" },
   { family: "Liberation Mono", name: "Írógép (Courier jellegű)", file: "mono" },
+  { family: "Pacifico", name: "Díszes (Pacifico)", file: "pacifico", single: "400" },
+  { family: "Lobster", name: "Díszes (Lobster)", file: "lobster", single: "400" },
+  { family: "Caveat", name: "Kézírás (Caveat)", file: "caveat", single: "400 700" },
 ];
+// single: egyetlen fájl a megadott vastagságokkal, a hiányzó félkövért és dőltet a böngésző rajzolja.
 for (const f of FONTS)
-  for (const weight of ["normal", "bold"])
+  if (f.single) document.fonts.add(new FontFace(f.family, `url(${f.file}-regular.font)`, { weight: f.single }));
+  else for (const weight of ["normal", "bold"])
     for (const style of ["normal", "italic"])
       document.fonts.add(new FontFace(f.family, `url(${f.file}-${(weight === "bold" ? "bold" : "") + (style === "italic" ? "italic" : "") || "regular"}.font)`, { weight, style }));
 // A fabric a betöltés előtt mért betűszélességet megjegyzi, ezért rajzolás előtt mindig be kell tölteni.
@@ -298,7 +303,7 @@ async function restoreDraft() {
 const mayLeave = () => !dirty || confirm(t("A nem mentett módosítások elvesznek. Folytatod?"));
 
 async function show(doc, docId) {
-  toggleStock(false);
+  showView("editor");
   loading = true;
   try {
     await Promise.all(doc.canvas.objects.filter((o) => o.fontFamily).map((o) => loadFont({ fontStyle: "normal", fontWeight: "normal", ...o })));
@@ -323,17 +328,100 @@ const newId = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b
 const blank = () => show({ name: "", canvas: { objects: [] }, roll: ($("roll").value && ready() ? roll() : activeRoll()).name }, newId());
 
 // A legnagyobb betűméret, amivel a szöveg szóhatáron tördelve elfér; a legkisebbnél akkor is visszaadja, ha kilóg.
-function fitText(text, width, height) {
+function fitText(text, width, height, { max = 48, ...style } = {}) {
   const ctx = document.createElement("canvas").getContext("2d");
-  for (let fontSize = 48; ; fontSize -= 2) {
-    ctx.font = `${fontSize}px Label`;
+  for (let fontSize = max; ; fontSize -= 2) {
+    ctx.font = `${style.fontWeight || "normal"} ${fontSize}px "${style.fontFamily || "Label"}"`;
     const lines = text.split("\n").map((line) => line.split(" ").reduce((all, word) => {
       const longer = `${all.at(-1)} ${word}`.trim();
       return ctx.measureText(longer).width <= width ? [...all.slice(0, -1), longer] : [...all, word];
     }, [""]).filter(Boolean).join("\n"));
-    const o = new fabric.IText(lines.join("\n"), { fontFamily: "Label", fontSize, fill: "#000" });
+    const o = new fabric.IText(lines.join("\n"), { fontFamily: "Label", fontSize, fill: "#000", ...style });
     if (fontSize <= 14 || (o.width <= width && o.height <= height)) return o;
   }
+}
+
+let icons;
+function iconPath(name, x, y, w, h, fill) {
+  const o = new fabric.Path(icons[name], { fill });
+  o.scale(Math.min(w / o.width, h / o.height));
+  o.set({ left: Math.round(x + (w - o.getScaledWidth()) / 2), top: Math.round(y + (h - o.getScaledHeight()) / 2) });
+  return o;
+}
+
+// Díszkeret letört sarkokkal: vastag külső és vékony belső vonal.
+function frame(x, w, h) {
+  return [[4, 14, 3], [10, 12, 1]].map(([gap, cut, strokeWidth]) => {
+    const l = x + gap, r = x + w - gap, b = h - gap;
+    return new fabric.Path(`M${l + cut} ${gap}H${r - cut}L${r} ${gap + cut}V${b - cut}L${r - cut} ${b}H${l + cut}L${l} ${b - cut}V${gap + cut}z`, { fill: "", stroke: "#000", strokeWidth });
+  });
+}
+
+// Egy sablon elemei a címke x-nél kezdődő, w széles részére, bármilyen méretnél: fekvőn egymás mellé, állón egymás alá.
+function templateObjects(item, group, x, w, h) {
+  const style = item.style || group.style, dark = style === "dark", fill = dark ? "#fff" : "#000", out = [];
+  if (style === "frame") out.push(...frame(x, w, h));
+  if (dark) out.push(new fabric.Path(`M${x + 4} 4H${x + w - 4}V${h - 4}H${x + 4}z`, { fill: "#000" }));
+  const pad = style === "frame" ? 18 : dark ? 12 : 8, wide = w > h, gap = 10;
+  let left = x + pad, top = pad, width = w - 2 * pad, height = h - 2 * pad;
+  if (style === "line") {
+    height -= 8;
+    out.push(new fabric.Path(`M${left} ${top + height + 5}h${width}v3h${-width}z`, { fill }));
+  }
+  const side = wide ? Math.min(height, width * 0.28) : Math.min(width * 0.7, height * (item.icon2 ? 0.28 : 0.5));
+  const icon = (name, end) => out.push(wide ? iconPath(name, end ? left + width - side : left, top, side, height, fill) : iconPath(name, left, end ? top + height - side : top, width, side, fill));
+  icon(item.icon);
+  if (item.icon2) icon(item.icon2, true);
+  const taken = (side + gap) * (item.icon2 ? 2 : 1);
+  if (wide) { left += side + gap; width -= taken; } else { top += side + gap; height -= taken; }
+  const place = (text, y, room, options) => {
+    const o = fitText(text, width * 0.94, room, // a kézírásos betűk kilógnak a mért szélességből
+      { fill, textAlign: "center", ...options });
+    o.set({ left: Math.round(left + (width - o.width) / 2), top: Math.round(y + (room - o.height) / 2) });
+    out.push(o);
+  };
+  const dateRoom = item.date ? Math.min(height * 0.36, 40) : 0;
+  place(t(item.name), top, height - dateRoom, { max: 110, fontFamily: item.font || group.font, fontWeight: TEMPLATE_WEIGHT(item.font || group.font) });
+  if (item.date) place(new Date().toLocaleDateString(lang), top + height - dateRoom, dateRoom, { fontFamily: "Barlow Condensed" });
+  return out;
+}
+const TEMPLATE_WEIGHT = (family) => FONTS.find((f) => f.family === family).single === "400" ? "normal" : "bold"; // az egyvastagságú díszes betűk eleve vastagok
+
+async function useTemplate(item, group) {
+  await show({ ...currentDoc(), name: t(item.name), canvas: { objects: [] } }, newId());
+  const width = zone(0)[1];
+  for (const start of flagRoll() ? [0, width] : [0]) canvas.add(...templateObjects(item, group, start, width, size.h));
+  canvas.requestRenderAll();
+}
+
+async function showTemplates(only) {
+  icons ||= await (await fetch("icons.json")).json();
+  await Promise.all(GROUPS.flatMap((g) => [g, ...g.items]).filter((x) => x.font).map((x) => loadFont({ fontStyle: "normal", fontWeight: TEMPLATE_WEIGHT(x.font), fontFamily: x.font })));
+  await loadFont({ fontStyle: "normal", fontWeight: "normal", fontFamily: "Barlow Condensed" });
+  const chip = (text, group) => {
+    const b = document.createElement("button");
+    b.textContent = text;
+    b.setAttribute("aria-pressed", group === only);
+    b.onclick = () => showTemplates(group).catch((e) => status(e.message, true));
+    return b;
+  };
+  $("groups").replaceChildren(chip(t("Mind")), ...GROUPS.map((g) => chip(t(g.name), g)));
+  const width = zone(0)[1]; // kábelcímkén elég az egyik zászlófél
+  const preview = new fabric.StaticCanvas(null, { width, height: size.h, backgroundColor: "#fff", enableRetinaScaling: false });
+  $("cards").replaceChildren(...(only ? [only] : GROUPS).flatMap((group) => group.items.map((item) => {
+    const card = document.createElement("button"), img = new Image();
+    preview.remove(...preview.getObjects());
+    preview.add(...templateObjects(item, group, 0, width, size.h));
+    preview.renderAll();
+    img.src = preview.toDataURL({ format: "png", multiplier: 1 });
+    img.alt = "";
+    card.append(img, t(item.name));
+    card.onclick = async () => {
+      try { if (mayLeave()) await useTemplate(item, group); } catch (e) { status(e.message, true); }
+    };
+    return card;
+  })));
+  await preview.dispose();
 }
 
 // Fekvő címkén a QR mellé, állón alá kerül a név és az azonosító; kábelcímkén mindkét zászlófélre.
@@ -556,11 +644,10 @@ async function changeStock(method, rollId, body) {
   showStock(); // hibánál a mentett értékek kerülnek vissza
 }
 
-function toggleStock(open) {
-  $("stock").hidden = !open;
-  $("editor").hidden = open;
-  $("stockButton").setAttribute("aria-pressed", open);
-  if (!open && size.w) fit(); // rejtve nem volt mérhető szélessége
+function showView(view) {
+  for (const name of ["editor", "stock", "templates"]) $(name).hidden = name !== view;
+  for (const name of ["stock", "templates"]) $(name + "Button").setAttribute("aria-pressed", name === view);
+  if (view === "editor" && size.w) fit(); // rejtve nem volt mérhető szélessége
 }
 
 const rollArgs = () => ({ address: $("printer").value, roll: roll().name, count: roll().count });
@@ -704,8 +791,13 @@ async function init() {
   });
   on("stockButton", async () => {
     toggleMenu(false);
-    toggleStock($("stock").hidden);
+    showView($("stock").hidden ? "stock" : "editor");
     await loadStock();
+  });
+  on("templatesButton", async () => {
+    toggleMenu(false);
+    showView($("templates").hidden ? "templates" : "editor");
+    if (!$("templates").hidden) await showTemplates();
   });
   on("addRoll", () => {
     const { count } = ROLLS.find((r) => r.name === $("newType").value);

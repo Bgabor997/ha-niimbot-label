@@ -19,4 +19,9 @@ RUN set -e; f=/usr/share/fonts; \
   cp $f/barlow/BarlowCondensed-$s.otf static/barlow-$l.font; \
   cp $f/montserrat/Montserrat-$s.otf static/montserrat-$l.font; \
  done
+RUN f=https://raw.githubusercontent.com/google/fonts/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl \
+ && wget -qO static/pacifico-regular.font $f/pacifico/Pacifico-Regular.ttf \
+ && wget -qO static/lobster-regular.font $f/lobster/Lobster-Regular.ttf \
+ && wget -qO static/caveat-regular.font "$f/caveat/Caveat%5Bwght%5D.ttf" \
+ && printf '%s  %s\n' 5b6c0d5334a7bf77dea52b975c5a0c408878c0f7115ed5b6fb151f634b7bf701 static/pacifico-regular.font d6568e697fd50cedc0be04d8aae4127fe95add607e7bff954ca88604be80c205 static/lobster-regular.font 0bdb6b660482d31531b3945849fba5916b3ef8695da7024a9e6b9ee3c4157988 static/caveat-regular.font | sha256sum -c
 CMD ["python3", "-u", "server.py"]
