@@ -33,6 +33,7 @@ const PRINTERS = {
 const ROLLS = [
   { name: "B1 – 40×60", type: "B1", w: 40, h: 60, count: 125 },
   { name: "B1 – 40×20", type: "B1", w: 40, h: 20, count: 320 },
+  { name: "B1 – 50×30", type: "B1", w: 50, h: 30, count: 230 }, // a fej 48 mm: a két szélén összesen 2 mm üres marad
   { name: "D110 – 40×12", type: "D110", w: 40, h: 12, count: 155 },
   { name: "D110 – kábel 74+35×12,5", type: "D110", w: 109, h: 12.5, count: 60, flag: 37, tail: 7.5 },
 ];
