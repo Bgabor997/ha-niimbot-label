@@ -113,6 +113,15 @@ class Test(unittest.TestCase):
         self.assertEqual((code, calls[-1]), (400, "/disconnect"))
         self.assertIn("nincs papír", body["error"])
 
+    def test_known_barcode(self):
+        tag = {"uuid": "u1", "barCode": "10262260", "usedPaper": 3}
+        stock = {"rolls": {"a": {"type": "B1 – 40×60", "total": 125, "left": 125, "uuid": "", "barcode": "", "used": 0}}}
+        roll = stock["rolls"][server.update_roll(stock, tag, "B1 – 40×60", 125)]
+        self.assertEqual((roll["type"], roll["left"], stock["rolls"]["a"]["uuid"]), ("B1 – 50×30", 227, ""))
+        rolls = dict(re.findall(r'name: "([^"]+)", type: .*?count: (\d+)', (Path(server.__file__).parent / "static/app.js").read_text()))
+        for kind, total in server.BARCODES.values():
+            self.assertEqual(rolls[kind], str(total))
+
     def test_stock(self):
         global tag
         a, b = "/api/stock/" + "a" * 32, "/api/stock/" + "b" * 32

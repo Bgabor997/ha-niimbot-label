@@ -206,13 +206,28 @@ def read_tag():
     return tag
 
 
+# RFID vagy doboz vonalkódja → (típus, névleges darabszám); a neveket a static/app.js ROLLS listája adja.
+BARCODES = {
+    "10262260": ("B1 – 50×30", 230),
+    "6977031219562": ("B1 – 40×60", 125),
+    "6975746633567": ("B1 – 40×20", 320),
+    "01222281": ("D110 – 40×12", 155),
+    "6972842743787": ("D110 – kábel 74+35×12,5", 60),
+}
+
+
+def known_type(rolls, barcode):
+    """A vonalkódhoz tartozó (típus, darabszám), ha a táblázatból vagy egy korábbi tekercsből ismert."""
+    return BARCODES.get(barcode) or next(((r["type"], r["total"]) for r in rolls if barcode and r["barcode"] == barcode), None)
+
+
 def check_roll(tag, kind):
     """Nyomtatás előtt: ha a bent lévő tekercs ismert, de más típusú, ne menjen kárba címke."""
     rolls = load_stock()["rolls"].values()
-    same = next((r for r in rolls if r["uuid"] == tag["uuid"]), None) or next((r for r in rolls if r["barcode"] and r["barcode"] == tag.get("barCode")), None)
-    if same and same["type"] != kind:
+    loaded = next((r["type"] for r in rolls if r["uuid"] == tag["uuid"]), None) or (known_type(rolls, tag.get("barCode")) or [None])[0]
+    if loaded and loaded != kind:
         raise UserError(t("A nyomtatóban {loaded} tekercs van, a terv viszont {type} típusú. Válaszd ki a bent lévő típust, vagy cseréld ki a tekercset.",
-                          loaded=t(same["type"]), type=t(kind)))
+                          loaded=t(loaded), type=t(kind)))
 
 
 def update_roll(stock, tag, kind, count):
@@ -225,8 +240,7 @@ def update_roll(stock, tag, kind, count):
             roll["used"] = used
             return roll_id
     barcode = tag.get("barCode") or ""
-    if same := next((r for r in rolls.values() if barcode and r["barcode"] == barcode), None):
-        kind, count = same["type"], same["total"]
+    kind, count = known_type(rolls.values(), barcode) or (kind, count)
     free = [i for i, r in rolls.items() if not r["uuid"] and r["type"] == kind and r["left"] > 0]
     roll_id = min(free, key=lambda i: rolls[i]["left"]) if free else os.urandom(16).hex()
     total = rolls[roll_id]["total"] if free else count
